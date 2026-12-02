@@ -512,6 +512,52 @@
 
   const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  // Crisp Web Audio API Micro-SFX (zero external files, super gentle volume!)
+  const sfx = {
+    ctx: null,
+    enabled() {
+      return state.sfx !== false;
+    },
+    tone(freq, dur, type = "sine", vol = 0.06, delay = 0) {
+      if (!this.enabled() || REDUCED_MOTION) return;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!this.ctx) this.ctx = new AC();
+        if (this.ctx.state === "suspended") this.ctx.resume();
+        const t = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + dur + 0.02);
+      } catch {}
+    },
+    correct() {
+      this.tone(587.33, 0.11, "sine", 0.055, 0);
+      this.tone(880.0, 0.16, "sine", 0.06, 0.08);
+    },
+    wrong() {
+      this.tone(240, 0.14, "triangle", 0.05, 0);
+      this.tone(196, 0.18, "triangle", 0.045, 0.09);
+    },
+    flip() {
+      this.tone(440, 0.06, "sine", 0.03, 0);
+    },
+    celebrate() {
+      this.tone(523.25, 0.12, "sine", 0.06, 0);
+      this.tone(659.25, 0.12, "sine", 0.06, 0.1);
+      this.tone(783.99, 0.14, "sine", 0.065, 0.2);
+      this.tone(1046.5, 0.28, "sine", 0.07, 0.3);
+    },
+  };
+
   function animateNumber(el, target, { prefix = "", suffix = "", duration = 520 } = {}) {
     if (!el || !isFinite(target)) return;
     if (REDUCED_MOTION || target === 0) {
@@ -565,6 +611,7 @@
 
   function showView(name) {
     audioEngine.stop();
+    if (name !== "runner") document.body.classList.remove("zen-mode");
     views.forEach((v) => {
       const el = document.getElementById(`view-${v}`);
       if (el) el.classList.toggle("hidden", v !== name);
@@ -629,6 +676,7 @@
     if (goalBadge) {
       goalBadge.textContent = todaySolved >= goals.dailyTarget ? "🎉 Tercapai!" : `${todaySolved}/${goals.dailyTarget}`;
     }
+    render7DayActivity(goals.dailyTarget);
     document.getElementById("goalScoreSelect").value = String(goals.targetScore);
     document.getElementById("goalDailySelect").value = String(goals.dailyTarget);
     document.getElementById("goalExamDate").value = goals.examDate || "";
@@ -744,18 +792,31 @@
       weakBox.innerHTML = ranked
         .map(
           (r) => `
-          <div class="prog-row">
-            <div class="prog-head">
-              <span>${r.skill}</span>
-              <span style="color:${r.acc < 70 ? "var(--rose)" : "var(--emerald)"};">${r.acc}% benar (${r.total} soal)</span>
+          <button class="weak-row-btn" data-skill="${escapeHtml(r.skill)}" title="Klik untuk langsung latihan 10 soal topik ini">
+            <div class="prog-head" style="margin-bottom:5px;">
+              <span>${escapeHtml(r.skill)}</span>
+              <span style="color:${r.acc < 70 ? "var(--rose)" : "var(--emerald)"};">${r.acc}% (${r.total}) →</span>
             </div>
             <div class="prog-track">
               <div class="prog-fill ${r.acc < 60 ? "rose" : r.acc < 80 ? "amber" : "emerald"}" style="width:${r.acc}%"></div>
             </div>
-          </div>
+          </button>
         `
         )
         .join("");
+      weakBox.querySelectorAll(".weak-row-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const sk = btn.dataset.skill;
+          const pool = ALL_QUESTIONS.filter((q) => q.skill === sk);
+          startSession({
+            title: `🎯 Drill Fokus: ${sk}`,
+            mode: "practice",
+            questions: sampleDiverse(pool, 10),
+            feedbackMode: "instant",
+            durationSeconds: 0,
+          });
+        });
+      });
     }
 
     // Exam History Table
@@ -782,6 +843,29 @@
         )
         .join("");
     }
+  }
+
+  function render7DayActivity(dailyTarget) {
+    const el = document.getElementById("activity7d");
+    if (!el) return;
+    const days = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+    const log = state.dailyLog || {};
+    const cols = [];
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date();
+      d.setDate(d.getDate() - offset);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const cnt = log[key] || 0;
+      const hPct = cnt > 0 ? Math.max(18, Math.min(100, Math.round((cnt / Math.max(15, dailyTarget)) * 100))) : 10;
+      const cls = offset === 0 ? "act-bar is-today" : cnt > 0 ? "act-bar has-val" : "act-bar";
+      cols.push(`
+        <div class="act-col" title="${key}: ${cnt} soal">
+          <div class="${cls}" style="height:${hPct}%"></div>
+          <span class="act-day">${days[d.getDay()]}</span>
+        </div>
+      `);
+    }
+    el.innerHTML = cols.join("");
   }
 
   let recActionHandler = null;
@@ -1021,11 +1105,14 @@
     }
   }
 
-  function renderWrittenText(raw, revealErrorIdx) {
+  function renderWrittenText(raw, revealErrorIdx, correctionText = "") {
     return escapeHtml(raw).replace(/\[(A|B|C|D)\](.*?)\[\/\1\]/g, (_, letter, inner) => {
       const idx = "ABCD".indexOf(letter);
       const isErr = revealErrorIdx !== null && idx === revealErrorIdx;
-      return `<span class="we-seg${isErr ? " is-error" : ""}" data-letter="${letter}">${inner}</span>`;
+      const fixHtml = isErr && correctionText
+        ? `<span class="we-fix-badge">→ ${escapeHtml(correctionText)}</span>`
+        : "";
+      return `<span class="we-seg${isErr ? " is-error" : ""}" data-letter="${letter}">${inner}</span>${fixHtml}`;
     });
   }
 
@@ -1202,13 +1289,18 @@
       if (noteStatus) noteStatus.textContent = "";
     }
 
-    // Reading Split Pane
+    // Reading Split Pane + Mobile Reading Tab Switcher
     const layout = document.getElementById("runnerLayout");
     const passagePane = document.getElementById("passagePane");
     const navPanel = document.getElementById("navPanel");
+    const mobReadTabs = document.getElementById("mobileReadingTabs");
     if (q.section === "reading" && q.passageId && PASSAGES[q.passageId]) {
       const pas = PASSAGES[q.passageId];
       layout.classList.add("reading-split");
+      if (!layout.classList.contains("mob-show-passage") && !layout.classList.contains("mob-show-question")) {
+        layout.classList.add("mob-show-question");
+      }
+      if (mobReadTabs) mobReadTabs.classList.add("is-reading");
       passagePane.classList.remove("hidden");
       navPanel.classList.add("hidden");
       document.getElementById("passageTopic").textContent = pas.topic;
@@ -1217,7 +1309,8 @@
         .map((p, idx) => `<p class="passage-para"><span class="para-num">${idx + 1}</span>${escapeHtml(p)}</p>`)
         .join("");
     } else {
-      layout.classList.remove("reading-split");
+      layout.classList.remove("reading-split", "mob-show-passage", "mob-show-question");
+      if (mobReadTabs) mobReadTabs.classList.remove("is-reading");
       passagePane.classList.add("hidden");
       navPanel.classList.remove("hidden");
     }
@@ -1240,10 +1333,10 @@
       audioPanel.classList.add("hidden");
     }
 
-    // Question Text
+    // Question Text (with Live Inline Repair Badge on Written Expression!)
     const qTextEl = document.getElementById("qText");
     if (q.section === "written") {
-      qTextEl.innerHTML = renderWrittenText(q.question, showResult ? q.answer : null);
+      qTextEl.innerHTML = renderWrittenText(q.question, showResult ? q.answer : null, showResult ? q.correction : "");
     } else {
       qTextEl.textContent = q.question;
     }
@@ -1345,6 +1438,8 @@
     if (session.feedbackMode === "instant") {
       const ok = optIdx === q.answer;
       recordAnswer(q, ok);
+      if (ok) sfx.correct();
+      else sfx.wrong();
       session.combo = ok ? (session.combo || 0) + 1 : 0;
       session.bestCombo = Math.max(session.bestCombo || 0, session.combo);
       const comboPill = document.getElementById("comboPill");
@@ -1352,6 +1447,7 @@
         if (session.combo >= 2) {
           comboPill.textContent = `🔥 Combo x${session.combo}`;
           comboPill.classList.remove("hidden");
+          if (session.combo === 5 || session.combo === 10) sfx.celebrate();
         } else {
           comboPill.classList.add("hidden");
         }
@@ -1535,6 +1631,7 @@
     const targetScore = (state.goals && state.goals.targetScore) || 550;
     if ((isExam && state.exams[0] && state.exams[0].total >= targetScore) || (!isExam && pct >= 80)) {
       launchConfetti();
+      sfx.celebrate();
     }
   }
 
@@ -1832,32 +1929,160 @@
   // --------------------------------------------------------------------------
   function renderLessonCardHtml(les, idx, includeDrillBtn = true) {
     const numPrefix = idx !== null ? `${idx + 1}. ` : "";
-    const skillStr = les.skills[0] || "all";
-    const cnt = (BANK[les.section] || []).filter((q) => les.skills.includes(q.skill)).length;
+    const pool = (BANK[les.section] || []).filter((q) => les.skills.includes(q.skill));
+    const cnt = pool.length;
+    const isInteractive = includeDrillBtn && (les.section === "structure" || les.section === "written") && cnt > 0;
+
+    if (!isInteractive) {
+      return `
+        <div class="rule-card">
+          <div class="rule-head">
+            <h4>${numPrefix}${escapeHtml(les.title)}</h4>
+            ${includeDrillBtn ? `<button class="btn btn-primary btn-sm dyn-drill-btn" data-sec="${les.section}" data-skills="${escapeHtml(les.skills.join("||"))}">🎯 Latih 10 Soal (${cnt})</button>` : ""}
+          </div>
+          <p class="rule-simple"><strong>Inti mudahnya:</strong> ${escapeHtml(les.simple)}</p>
+          <div class="rule-formula">📐 ${escapeHtml(les.formula)}</div>
+          <div class="compare-grid">
+            <div class="cmp-box cmp-wrong"><span class="cmp-label">❌ Jebakan Salah</span>${escapeHtml(les.wrong)}</div>
+            <div class="cmp-box cmp-right"><span class="cmp-label">✅ Jawaban Benar</span>${escapeHtml(les.right)}</div>
+          </div>
+          <div class="rule-tip">💡 <strong>Trik Cepat Ujian:</strong> ${escapeHtml(les.tip)}</div>
+        </div>
+      `;
+    }
+
+    // Hands-On Interactive Micro-Lab Card for ALL Structure (17) & Written Exp (9) Topics!
     return `
-      <div class="rule-card">
+      <div class="iless-card" data-les-id="${les.id}" data-sec="${les.section}" data-skills="${escapeHtml(les.skills.join("||"))}">
         <div class="rule-head">
-          <h4>${numPrefix}${escapeHtml(les.title)}</h4>
-          ${includeDrillBtn ? `<button class="btn btn-primary btn-sm dyn-drill-btn" data-sec="${les.section}" data-skills="${escapeHtml(les.skills.join("||"))}">🎯 Latih 10 Soal (${cnt} tersedia)</button>` : ""}
-        </div>
-        <p class="rule-simple"><strong>Inti mudahnya:</strong> ${escapeHtml(les.simple)}</p>
-        <div class="rule-formula">📐 ${escapeHtml(les.formula)}</div>
-        <div class="compare-grid">
-          <div class="cmp-box cmp-wrong">
-            <span class="cmp-label">❌ Jebakan Salah</span>
-            ${escapeHtml(les.wrong)}
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <h4>${numPrefix}${escapeHtml(les.title)}</h4>
+            <span class="pill pill-emerald hidden iless-done-pill">✓ Paham</span>
           </div>
-          <div class="cmp-box cmp-right">
-            <span class="cmp-label">✅ Jawaban Benar</span>
-            ${escapeHtml(les.right)}
-          </div>
+          <button class="btn btn-outline btn-sm dyn-drill-btn" data-sec="${les.section}" data-skills="${escapeHtml(les.skills.join("||"))}">🎯 Latih 10 Soal (${cnt})</button>
         </div>
-        <div class="rule-tip">💡 <strong>Trik Cepat Ujian:</strong> ${escapeHtml(les.tip)}</div>
+
+        <p class="rule-simple" style="margin-bottom:8px;">${escapeHtml(les.simple)}</p>
+
+        <!-- Stage 1: Interactive Click-to-Transform Wrong -> Right Demo -->
+        <div class="iless-demo">
+          <div class="iless-sent state-wrong" data-wrong="${escapeHtml(les.wrong)}" data-right="${escapeHtml(les.right)}">
+            ❌ ${escapeHtml(les.wrong)}
+          </div>
+          <button class="btn btn-coral btn-sm iless-morph-btn">⚡ Klik untuk Perbaiki!</button>
+        </div>
+
+        <!-- Stage 2: Embedded Live Practice Question right inside the card! -->
+        <div class="iless-practice">
+          <div class="iless-p-head">
+            <span class="pill pill-primary">🧪 Praktek Langsung di Sini</span>
+            <div style="display:flex; gap:6px;">
+              <button class="btn btn-ghost btn-sm iless-tip-toggle">💡 Trik</button>
+              <button class="btn btn-outline btn-sm iless-next-q">🔄 Soal Lain</button>
+            </div>
+          </div>
+          <div class="rule-tip hidden iless-tip-box" style="margin-top:0; margin-bottom:10px;">
+            <strong>📐 Rumus:</strong> ${escapeHtml(les.formula)}<br>
+            <strong>💡 Trik:</strong> ${escapeHtml(les.tip)}
+          </div>
+          <div class="iless-p-q"></div>
+          <div class="iless-opts"></div>
+          <div class="iless-fb"></div>
+        </div>
       </div>
     `;
   }
 
+  function wireInteractiveLessonCard(card) {
+    const sec = card.dataset.sec;
+    const skillList = (card.dataset.skills || "").split("||").filter(Boolean);
+    const pool = shuffle((BANK[sec] || []).filter((q) => skillList.includes(q.skill)));
+    let pIdx = 0;
+
+    // 1. Live Before -> After Morph Button
+    const sentEl = card.querySelector(".iless-sent");
+    const morphBtn = card.querySelector(".iless-morph-btn");
+    let fixed = false;
+    if (morphBtn && sentEl) {
+      morphBtn.addEventListener("click", () => {
+        fixed = !fixed;
+        sfx.flip();
+        if (fixed) {
+          sentEl.className = "iless-sent state-right";
+          sentEl.textContent = `✅ ${sentEl.dataset.right}`;
+          morphBtn.textContent = "↩ Lihat Bentuk Salah";
+          morphBtn.className = "btn btn-emerald btn-sm iless-morph-btn";
+        } else {
+          sentEl.className = "iless-sent state-wrong";
+          sentEl.textContent = `❌ ${sentEl.dataset.wrong}`;
+          morphBtn.textContent = "⚡ Klik untuk Perbaiki!";
+          morphBtn.className = "btn btn-coral btn-sm iless-morph-btn";
+        }
+      });
+    }
+
+    // 2. Collapsible Tip toggle
+    const tipBtn = card.querySelector(".iless-tip-toggle");
+    const tipBox = card.querySelector(".iless-tip-box");
+    if (tipBtn && tipBox) {
+      tipBtn.addEventListener("click", () => tipBox.classList.toggle("hidden"));
+    }
+
+    // 3. Embedded Live Practice Runner
+    const qEl = card.querySelector(".iless-p-q");
+    const optsEl = card.querySelector(".iless-opts");
+    const fbEl = card.querySelector(".iless-fb");
+    const nextBtn = card.querySelector(".iless-next-q");
+    const donePill = card.querySelector(".iless-done-pill");
+    const letters = ["A", "B", "C", "D"];
+
+    const loadMiniQ = () => {
+      if (!pool.length || !qEl || !optsEl) return;
+      const q = pool[pIdx % pool.length];
+      qEl.innerHTML = q.section === "written" ? renderWrittenText(q.question, null) : escapeHtml(q.question);
+      fbEl.innerHTML = "";
+      optsEl.innerHTML = q.options
+        .map((opt, i) => `<button class="iless-opt" data-oi="${i}"><span class="opt-key" style="width:24px;height:24px;font-size:12px;">${letters[i]}</span><span>${escapeHtml(opt)}</span></button>`)
+        .join("");
+
+      optsEl.querySelectorAll(".iless-opt").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const chosen = parseInt(btn.dataset.oi, 10);
+          const isOk = chosen === q.answer;
+          optsEl.querySelectorAll(".iless-opt").forEach((b) => {
+            b.disabled = true;
+            const bi = parseInt(b.dataset.oi, 10);
+            if (bi === q.answer) b.classList.add("ok");
+            else if (bi === chosen && !isOk) b.classList.add("bad");
+          });
+          if (q.section === "written") {
+            qEl.innerHTML = renderWrittenText(q.question, q.answer, q.correction || "");
+          }
+          if (isOk) {
+            sfx.correct();
+            card.classList.add("mastered");
+            if (donePill) donePill.classList.remove("hidden");
+            fbEl.innerHTML = `<span style="color:var(--emerald); font-weight:700;">✅ Mantap, Benar!</span> ${highlightExplanationText(q.explanation)}`;
+          } else {
+            sfx.wrong();
+            fbEl.innerHTML = `<span style="color:var(--rose); font-weight:700;">❌ Jawaban benar: (${letters[q.answer]}) ${escapeHtml(q.options[q.answer])}.</span> ${highlightExplanationText(q.explanation)}`;
+          }
+        });
+      });
+    };
+
+    if (nextBtn) {
+      nextBtn.addEventListener("click", () => {
+        pIdx += 1;
+        sfx.flip();
+        loadMiniQ();
+      });
+    }
+    loadMiniQ();
+  }
+
   function wireDynamicDrillButtons(root) {
+    root.querySelectorAll(".iless-card").forEach(wireInteractiveLessonCard);
     root.querySelectorAll(".dyn-drill-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const sec = btn.dataset.sec;
@@ -1910,6 +2135,251 @@
 
   function closeLessonModal() {
     document.getElementById("lessonModal").classList.add("hidden");
+  }
+
+  // --------------------------------------------------------------------------
+  // 11D. Interactive Visual Grammar Lab (4 Hands-On Structure & WE Modules)
+  // --------------------------------------------------------------------------
+  function initGrammarLab() {
+    // --- LAB 1: X-Ray SVA Coret Jebakan ---
+    const xraySamples = [
+      { subj: "The report", dist: "(on twenty international tariffs)", verb: "indicates", tail: "a major shift.", note: "Subjek = 'The report' (1 laporan / Tunggal) → indicates (+s)!" },
+      { subj: "Each", dist: "(of the regional trade proposals)", verb: "requires", tail: "careful review.", note: "Subjek = 'Each' (selalu Tunggal!) → requires (+s)!" },
+      { subj: "The number", dist: "(of electric ferries in Asia)", verb: "has doubled", tail: "since 2022.", note: "'The number of' = Jumlah (Tunggal) → has doubled!" },
+      { subj: "A number", dist: "(of coastal fishing villages)", verb: "depend", tail: "on healthy reefs.", note: "'A number of' = Banyak (Jamak) → depend (tanpa -s)!" },
+      { subj: "The collection", dist: "(of rare seventeenth-century maps)", verb: "is kept", tail: "in a dry vault.", note: "Subjek = 'The collection' (1 koleksi / Tunggal) → is kept!" },
+    ];
+    let xrayIdx = 0;
+    let xrayOn = false;
+    const renderXray = () => {
+      const s = xraySamples[xrayIdx];
+      const canvas = document.getElementById("xrayCanvas");
+      const btn = document.getElementById("xrayToggleBtn");
+      const note = document.getElementById("xrayNote");
+      if (!canvas) return;
+      canvas.classList.toggle("xray-active", xrayOn);
+      canvas.innerHTML = `<span class="xray-subj">${escapeHtml(s.subj)}</span> <span class="xray-distractor">${escapeHtml(s.dist)}</span> <span class="xray-verb">${escapeHtml(s.verb)}</span> ${escapeHtml(s.tail)}`;
+      if (btn) btn.textContent = xrayOn ? "👁️ Tampilkan Kalimat Normal" : "✂️ Aktifkan X-Ray (Coret Jebakan)";
+      if (note) note.textContent = xrayOn ? `✅ ${s.note}` : "Klik X-Ray untuk mencoret jebakan di tengah!";
+    };
+    const xToggle = document.getElementById("xrayToggleBtn");
+    const xNext = document.getElementById("xrayNextBtn");
+    if (xToggle) xToggle.addEventListener("click", () => { xrayOn = !xrayOn; sfx.flip(); renderXray(); });
+    if (xNext) xNext.addEventListener("click", () => { xrayIdx = (xrayIdx + 1) % xraySamples.length; xrayOn = false; renderXray(); });
+    renderXray();
+
+    // --- LAB 2: Mesin Animasi Inversi ---
+    const invSamples = [
+      {
+        neg: "Rarely",
+        subj: "diplomats",
+        aux: "have",
+        verb: "encountered",
+        tail: "such an impasse.",
+        normalCap: "Kalimat Normal: Subjek (diplomats) + Auxiliary (have) + Verb",
+        invCap: "⚡ Inversi Aktif: Rarely + Auxiliary (have) MELOMPAT ke depan Subjek!",
+      },
+      {
+        neg: "Not only",
+        subj: "the treaty",
+        aux: "did",
+        verb: "lower",
+        tail: "tariffs, but it also boosted trade.",
+        normalCap: "Kalimat Normal: The treaty lowered tariffs...",
+        invCap: "⚡ Inversi Aktif: Not only + did + the treaty + V1 polos (lower)!",
+      },
+      {
+        neg: "Never before",
+        subj: "the city",
+        aux: "had",
+        verb: "witnessed",
+        tail: "such heavy monsoon rain.",
+        normalCap: "Kalimat Normal: The city had witnessed...",
+        invCap: "⚡ Inversi Aktif: Never before + had + the city + witnessed!",
+      },
+      {
+        neg: "Had (tanpa If)",
+        subj: "the system",
+        aux: "been",
+        verb: "ready,",
+        tail: "casualties would have been minimal.",
+        normalCap: "Conditional Normal: If the system had been ready...",
+        invCap: "⚡ Inversi Conditional 3: Hapus 'If', tarik 'Had' ke paling depan!",
+      },
+    ];
+    let invIdx = 0;
+    let invOn = false;
+    const renderInv = () => {
+      const it = invSamples[invIdx];
+      const track = document.getElementById("invTrack");
+      const btn = document.getElementById("invToggleBtn");
+      const cap = document.getElementById("invCaption");
+      if (!track) return;
+      if (!invOn) {
+        track.innerHTML = `
+          <span class="word-tile tile-subj">${escapeHtml(it.subj)}</span>
+          <span class="word-tile tile-aux">${escapeHtml(it.aux)}</span>
+          <span class="word-tile tile-verb">${escapeHtml(it.verb)}</span>
+          <span class="word-tile">${escapeHtml(it.tail)}</span>
+        `;
+        if (btn) btn.textContent = `⚡ Tambahkan "${it.neg}" (Inversi!)`;
+        if (cap) cap.textContent = it.normalCap;
+      } else {
+        track.innerHTML = `
+          <span class="word-tile tile-neg">${escapeHtml(it.neg)}</span>
+          <span class="word-tile tile-aux">${escapeHtml(it.aux)}</span>
+          <span class="word-tile tile-subj">${escapeHtml(it.subj)}</span>
+          <span class="word-tile tile-verb">${escapeHtml(it.verb)}</span>
+          <span class="word-tile">${escapeHtml(it.tail)}</span>
+        `;
+        if (btn) btn.textContent = "↩ Kembalikan ke Normal";
+        if (cap) cap.textContent = it.invCap;
+      }
+    };
+    const iToggle = document.getElementById("invToggleBtn");
+    const iNext = document.getElementById("invNextBtn");
+    if (iToggle) iToggle.addEventListener("click", () => { invOn = !invOn; sfx.flip(); renderInv(); });
+    if (iNext) iNext.addEventListener("click", () => { invIdx = (invIdx + 1) % invSamples.length; invOn = false; renderInv(); });
+    renderInv();
+
+    // --- LAB 3: Dokter Kalimat (Hands-On Written Expression Repair!) ---
+    const docCases = [
+      { parts: ["Port modernization ", "has", " ", "began", " ahead of ", "schedule", "."], chips: [1, 3, 5], errIdx: 3, fix: "begun", opts: ["begun", "begin", "beginning"], exp: "Setelah 'has', wajib V3 ('begun'), bukan V2 ('began')!" },
+      { parts: ["Each ", "member state", " must submit ", "their", " annual ", "report", "."], chips: [1, 3, 5], errIdx: 3, fix: "its", opts: ["its", "them", "our"], exp: "'Each member state' itu TUNGGAL (1 negara) → wajib pakai 'its', bukan 'their'!" },
+      { parts: ["Experts emphasized ", "both", " planning ", "as well as", " ", "executing", "."], chips: [1, 3, 5], errIdx: 3, fix: "and", opts: ["and", "or", "nor"], exp: "Pasangan jodoh wajib 'both' selalu 'and' (bukan 'as well as')!" },
+      { parts: ["The ", "grant", " was divided ", "between", " ten ASEAN ", "nations", "."], chips: [1, 3, 5], errIdx: 3, fix: "among", opts: ["among", "from", "into"], exp: "Untuk lebih dari 2 pihak (10 negara) wajib pakai 'among', bukan 'between'!" },
+      { parts: ["The embassy submitted a ", "comprehensively", " ", "report", " on ", "tariffs", "."], chips: [1, 3, 5], errIdx: 1, fix: "comprehensive", opts: ["comprehensive", "comprehension", "comprehend"], exp: "Kata berakhiran -ly dilarang menjelaskan kata benda ('report') → ubah ke kata sifat 'comprehensive'!" },
+      { parts: ["The secretariat is ", "committed", " to ", "coordinate", " disaster ", "relief", "."], chips: [1, 3, 5], errIdx: 3, fix: "coordinating", opts: ["coordinating", "coordinated", "coordination"], exp: "Dalam 'committed to', kata 'to' adalah preposisi → wajib diikuti V-ing ('coordinating')!" },
+      { parts: ["The ancient parchment ", "was", " ", "tore", " along its lower ", "margin", "."], chips: [1, 3, 5], errIdx: 3, fix: "torn", opts: ["torn", "tear", "tearing"], exp: "Setelah 'was' (pasif), wajib bentuk V3 ('torn'), bukan V2 ('tore')!" },
+      { parts: ["", "Despite of", " heavy ", "monsoon", " rain, the summit ", "continued", "."], chips: [1, 3, 5], errIdx: 1, fix: "Despite", opts: ["Despite", "Although", "Because"], exp: "'Despite of' SELALU SALAH! Cukup 'Despite' (tanpa 'of') atau 'In spite of'." },
+      { parts: ["The panel insisted that the ", "agency", " ", "publishes", " all ", "data", "."], chips: [1, 3, 5], errIdx: 3, fix: "publish", opts: ["publish", "published", "to publish"], exp: "Subjunctive ('insisted that') mewajibkan V1 polos ('publish') tanpa -s!" },
+      { parts: ["The ", "timely", " ", "navigate", " of these ", "measures", " helped everyone."], chips: [1, 3, 5], errIdx: 3, fix: "navigation", opts: ["navigation", "navigating", "navigated"], exp: "Di antara 'The timely' dan 'of' wajib Kata Benda ('navigation'), bukan kata kerja!" },
+    ];
+    let docIdx = 0;
+    let docHealedSet = new Set();
+    let docSpotted = false;
+
+    const renderDoc = () => {
+      const c = docCases[docIdx];
+      const canvas = document.getElementById("docCanvas");
+      const dock = document.getElementById("docRepairDock");
+      const fb = document.getElementById("docFeedback");
+      const scorePill = document.getElementById("docScorePill");
+      if (!canvas) return;
+      const isHealed = docHealedSet.has(docIdx);
+      if (scorePill) scorePill.textContent = `🩺 Disembuhkan: ${docHealedSet.size} / ${docCases.length}`;
+
+      canvas.innerHTML = c.parts
+        .map((seg, i) => {
+          if (!c.chips.includes(i)) return escapeHtml(seg);
+          if (isHealed && i === c.errIdx) {
+            return `<span class="doc-chip doc-healed">✓ ${escapeHtml(c.fix)}</span>`;
+          }
+          const cls = docSpotted && i === c.errIdx ? "doc-chip doc-spotted" : "doc-chip";
+          return `<button class="${cls}" data-didx="${i}">${escapeHtml(seg)}</button>`;
+        })
+        .join("");
+
+      if (isHealed) {
+        dock.classList.add("hidden");
+        fb.innerHTML = `<span style="color:var(--emerald); font-weight:700;">✅ Sembuh! ${escapeHtml(c.exp)}</span>`;
+      } else if (docSpotted) {
+        dock.classList.remove("hidden");
+        dock.innerHTML = `<span style="font-size:13px; font-weight:700; width:100%; color:var(--text-muted);">Pilih perbaikan yang benar untuk "${escapeHtml(c.parts[c.errIdx])}":</span>` +
+          shuffle(c.opts)
+            .map((opt) => `<button class="btn btn-outline btn-sm doc-opt-btn" data-opt="${escapeHtml(opt)}">${escapeHtml(opt)}</button>`)
+            .join("");
+        fb.innerHTML = `<span style="color:var(--primary); font-weight:700;">🎯 Ketemu kata yang salah! Sekarang pilih perbaikannya di atas.</span>`;
+        dock.querySelectorAll(".doc-opt-btn").forEach((b) => {
+          b.addEventListener("click", () => {
+            if (b.dataset.opt === c.fix) {
+              docHealedSet.add(docIdx);
+              sfx.correct();
+              if (docHealedSet.size === docCases.length) launchConfetti();
+              renderDoc();
+            } else {
+              sfx.wrong();
+              b.classList.add("btn-danger");
+              fb.innerHTML = `<span style="color:var(--rose); font-weight:700;">❌ Belum tepat — coba pilih opsi perbaikan lain!</span>`;
+            }
+          });
+        });
+      } else {
+        dock.classList.add("hidden");
+        fb.innerHTML = `<span style="color:var(--text-muted);">👆 Klik salah satu kata berkotak garis putus yang menurutmu SALAH.</span>`;
+      }
+
+      canvas.querySelectorAll(".doc-chip[data-didx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (isHealed || docSpotted) return;
+          const picked = parseInt(btn.dataset.didx, 10);
+          if (picked === c.errIdx) {
+            docSpotted = true;
+            sfx.flip();
+            renderDoc();
+          } else {
+            sfx.wrong();
+            btn.classList.add("doc-wrong-pick");
+            fb.innerHTML = `<span style="color:var(--amber); font-weight:700;">🤔 Kata "${escapeHtml(c.parts[picked])}" sudah benar! Coba klik kata berkotak lain.</span>`;
+          }
+        });
+      });
+    };
+
+    const docNext = document.getElementById("docNextBtn");
+    if (docNext) {
+      docNext.addEventListener("click", () => {
+        docIdx = (docIdx + 1) % docCases.length;
+        docSpotted = false;
+        renderDoc();
+      });
+    }
+    renderDoc();
+
+    // --- LAB 4: Sakelar Visual Despite/Although & V-ing/V3 ---
+    const swPhrase = document.getElementById("swPhraseBtn");
+    const swClause = document.getElementById("swClauseBtn");
+    const swConnV = document.getElementById("swConnVisual");
+    const swConnR = document.getElementById("swConnRule");
+    const setConnMode = (isClause) => {
+      if (!swConnV) return;
+      swPhrase.classList.toggle("active", !isClause);
+      swClause.classList.toggle("active", isClause);
+      if (!isClause) {
+        swConnV.innerHTML = `<span class="xray-verb">Despite / Because of</span> <span class="xray-subj">the heavy rain</span>, talks continued.`;
+        swConnR.textContent = "Tidak ada kata kerja setelah titik-titik → pakai Preposisi (Despite / Because of / During).";
+      } else {
+        swConnV.innerHTML = `<span class="xray-verb">Although / Because</span> <span class="xray-subj">it</span> <span class="word-tile tile-neg" style="padding:2px 8px; font-size:14px;">rained</span> heavily, talks continued.`;
+        swConnR.textContent = "Ada Pelaku (it) + Aksi (rained) → wajib pakai Konjungsi (Although / Because / While).";
+      }
+    };
+    if (swPhrase && swClause) {
+      swPhrase.addEventListener("click", () => { sfx.flip(); setConnMode(false); });
+      swClause.addEventListener("click", () => { sfx.flip(); setConnMode(true); });
+      setConnMode(false);
+    }
+
+    const swAct = document.getElementById("swActiveBtn");
+    const swPas = document.getElementById("swPassiveBtn");
+    const swPartV = document.getElementById("swPartVisual");
+    const swPartR = document.getElementById("swPartRule");
+    const setPartMode = (isPassive) => {
+      if (!swPartV) return;
+      swAct.classList.toggle("active", !isPassive);
+      swPas.classList.toggle("active", isPassive);
+      if (!isPassive) {
+        swPartV.innerHTML = `<span class="xray-subj">Historians</span> <span class="xray-verb">investigating</span> spice routes <u>uncovered</u> old logs.`;
+        swPartR.textContent = "Sejarawan MELAKUKAN aksi ('yang meneliti') → cukup V-ing (tanpa 'are' karena sudah ada 'uncovered').";
+      } else {
+        swPartV.innerHTML = `<span class="xray-subj">Fossils</span> <span class="xray-verb">unearthed</span> in the quarry <u>belonged</u> to a mammal.`;
+        swPartR.textContent = "Fosil DIKENAI aksi ('yang digali') → cukup V3 (tanpa 'were' karena sudah ada 'belonged').";
+      }
+    };
+    if (swAct && swPas) {
+      swAct.addEventListener("click", () => { sfx.flip(); setPartMode(false); });
+      swPas.addEventListener("click", () => { sfx.flip(); setPartMode(true); });
+      setPartMode(false);
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -2202,6 +2672,7 @@
     document.getElementById("fcCategorySelect").addEventListener("change", rebuildFlashcardDeck);
     document.getElementById("fcCard").addEventListener("click", (e) => {
       if (e.target.closest("#fcSpeakBtn")) return;
+      sfx.flip();
       document.getElementById("fcCard").classList.toggle("flipped");
     });
     document.getElementById("fcSpeakBtn").addEventListener("click", (e) => {
@@ -2291,8 +2762,133 @@
       showToast("Cloud Sync diputuskan", "coral");
     });
 
+    // SFX Toggle
+    const sfxBtn = document.getElementById("sfxToggleBtn");
+    const syncSfxBtn = () => {
+      if (!sfxBtn) return;
+      sfxBtn.textContent = state.sfx === false ? "🔇" : "🔊";
+    };
+    syncSfxBtn();
+    if (sfxBtn) {
+      sfxBtn.addEventListener("click", () => {
+        state.sfx = state.sfx === false ? true : false;
+        saveState();
+        syncSfxBtn();
+        if (state.sfx) sfx.correct();
+        showToast(state.sfx ? "🔊 Efek suara aktif" : "🔇 Efek suara dimatikan");
+      });
+    }
+
+    // Zen Focus Mode & Font Size Switcher in Runner
+    const zenBtn = document.getElementById("zenModeBtn");
+    if (zenBtn) {
+      zenBtn.addEventListener("click", () => {
+        const on = document.body.classList.toggle("zen-mode");
+        zenBtn.textContent = on ? "↩ Keluar Fokus" : "🧘 Fokus";
+        showToast(on ? "🧘 Mode Fokus aktif — bebas gangguan!" : "Mode normal kembali");
+      });
+    }
+    const fontBtn = document.getElementById("fontSizeBtn");
+    const fontModes = ["", "font-lg", "font-sm"];
+    let fontIdx = 0;
+    if (fontBtn) {
+      fontBtn.addEventListener("click", () => {
+        const runnerEl = document.getElementById("view-runner");
+        if (!runnerEl) return;
+        runnerEl.classList.remove("font-lg", "font-sm");
+        fontIdx = (fontIdx + 1) % fontModes.length;
+        if (fontModes[fontIdx]) runnerEl.classList.add(fontModes[fontIdx]);
+        const labels = ["Normal", "Besar", "Ringkas"];
+        showToast(`🔤 Ukuran teks: ${labels[fontIdx]}`);
+      });
+    }
+
+    // Mobile Reading Split-Tab Switcher
+    const mrtP = document.getElementById("mrtPassageBtn");
+    const mrtQ = document.getElementById("mrtQuestionBtn");
+    if (mrtP && mrtQ) {
+      mrtP.addEventListener("click", () => {
+        const l = document.getElementById("runnerLayout");
+        l.classList.add("mob-show-passage");
+        l.classList.remove("mob-show-question");
+        mrtP.classList.add("active");
+        mrtQ.classList.remove("active");
+      });
+      mrtQ.addEventListener("click", () => {
+        const l = document.getElementById("runnerLayout");
+        l.classList.add("mob-show-question");
+        l.classList.remove("mob-show-passage");
+        mrtQ.classList.add("active");
+        mrtP.classList.remove("active");
+      });
+    }
+
+    // Spotlight Command Palette (Ctrl + K)
+    const cmdModal = document.getElementById("cmdModal");
+    const cmdInput = document.getElementById("cmdInput");
+    const cmdResults = document.getElementById("cmdResults");
+
+    const buildCmdActions = () => {
+      const quick = [
+        { label: "🚀 Drill 6 Pola Target 650+ (25 Soal)", tag: "Latihan", run: () => document.getElementById("dashBoosterBtn").click() },
+        { label: "🏆 Full EPT Simulation (140 Soal • 115 Menit)", tag: "Ujian", run: () => document.getElementById("startFullExamBtn").click() },
+        { label: "⚡ Mini EPT Express (35 Soal • 30 Menit)", tag: "Ujian", run: () => document.getElementById("startMiniExamBtn").click() },
+        { label: "🔥 Grammar Speed Blitz (15 Soal • 5 Menit)", tag: "Blitz", run: () => document.getElementById("startBlitzBtn").click() },
+        { label: "🃏 Buka Flashcard 3D Vocab & Idioms", tag: "Vocab", run: () => showView("flashcards") },
+        { label: "📌 Buka Bank Salah, Bookmark & Catatan", tag: "Review", run: () => showView("mistakes") },
+        { label: "☁️ Buka Cloud Sync (GitHub Gist)", tag: "Sync", run: () => document.getElementById("openSyncBtn").click() },
+        { label: "🌙 Ganti Mode Gelap / Terang", tag: "Tema", run: () => document.getElementById("themeToggleBtn").click() },
+      ];
+      const lesItems = LESSONS.map((l) => ({
+        label: `📘 Materi: ${l.title}`,
+        tag: l.section.toUpperCase(),
+        run: () => openLessonModal(l.id),
+      }));
+      return [...quick, ...lesItems];
+    };
+
+    const renderCmdList = (qStr = "") => {
+      const q = qStr.trim().toLowerCase();
+      const all = buildCmdActions();
+      const filtered = q ? all.filter((x) => x.label.toLowerCase().includes(q) || x.tag.toLowerCase().includes(q)) : all.slice(0, 10);
+      if (!filtered.length) {
+        cmdResults.innerHTML = `<div style="padding:16px; text-align:center; color:var(--text-muted); font-size:13.5px;">Tidak ada hasil untuk "${escapeHtml(q)}"</div>`;
+        return;
+      }
+      cmdResults.innerHTML = filtered
+        .slice(0, 14)
+        .map((it, i) => `<button class="cmd-item" data-cidx="${i}"><span>${escapeHtml(it.label)}</span><span class="cmd-kbd">${escapeHtml(it.tag)}</span></button>`)
+        .join("");
+      cmdResults.querySelectorAll(".cmd-item").forEach((b) => {
+        b.addEventListener("click", () => {
+          closeCmd();
+          filtered[parseInt(b.dataset.cidx, 10)].run();
+        });
+      });
+    };
+
+    const openCmd = () => {
+      cmdModal.classList.remove("hidden");
+      cmdInput.value = "";
+      renderCmdList("");
+      setTimeout(() => cmdInput.focus(), 20);
+    };
+    const closeCmd = () => cmdModal.classList.add("hidden");
+
+    document.getElementById("openCmdBtn").addEventListener("click", openCmd);
+    cmdInput.addEventListener("input", (e) => renderCmdList(e.target.value));
+    cmdModal.addEventListener("click", (e) => {
+      if (e.target === cmdModal) closeCmd();
+    });
+
     document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (cmdModal.classList.contains("hidden")) openCmd();
+        else closeCmd();
+      }
       if (e.key === "Escape") {
+        closeCmd();
         closeLessonModal();
         closeSyncModal();
       }
@@ -2550,6 +3146,7 @@
     document.getElementById("cntRdVoc").textContent = BANK.vocab.length.toLocaleString("id-ID");
     populateSkillDropdown();
     renderAllGuideLessons();
+    initGrammarLab();
     initEvents();
     renderDashboard();
     updateSyncIndicators(false);

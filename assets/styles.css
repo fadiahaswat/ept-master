@@ -1846,17 +1846,22 @@ th {
   .app-shell { flex-direction: column; }
   .sidebar {
     width: 100%;
+    max-width: 100vw;
+    overflow: hidden;
     height: auto;
     position: sticky;
     top: 0;
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 14px;
+    gap: 8px;
+    padding: 8px 12px;
     border-right: none;
     border-bottom: 1px solid var(--border);
   }
-  .brand { padding: 0; margin: 0; border: none; }
+  .brand { padding: 0; margin: 0; border: none; gap: 8px; flex-shrink: 0; min-width: 0; }
+  .brand-logo { width: 32px; height: 32px; font-size: 12.5px; border-radius: 9px; }
+  .brand-title { font-size: 14.5px; white-space: nowrap; }
   .brand-sub { display: none; }
   .nav-list { display: none; }
   .sidebar-footer {
@@ -1864,8 +1869,27 @@ th {
     padding: 0;
     flex-direction: row;
     align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
   }
-  .sidebar-footer .btn-ghost { display: none; }
+  .sidebar-footer > div:last-child { display: none; }
+  .sidebar-footer .cmd-kbd { display: none; }
+  /* Hide non-essential desktop controls on narrow mobile screens */
+  #openCmdBtn, #sfxToggleBtn { display: none !important; }
+  .sidebar-footer .btn-sm {
+    padding: 6px 9px;
+    font-size: 11.5px;
+    white-space: nowrap;
+    line-height: 1;
+  }
+  #themeToggleBtn { font-size: 0; padding: 6px 9px; }
+  #themeToggleBtn::before { content: "🌙"; font-size: 14px; }
+  [data-theme="dark"] #themeToggleBtn::before { content: "☀️"; }
+  #openSyncBtn { padding: 6px 10px; font-size: 11.5px; }
+
+  /* Keep Quiz Runner top bar compact & uncluttered on mobile */
+  .quiz-topbar { padding: 10px 12px; gap: 8px; position: static; margin-bottom: 14px; }
+  #zenModeBtn { display: none !important; }
 
   /* Native Mobile Bottom Tab Bar */
   .mobile-bottom-nav {
@@ -2268,23 +2292,21 @@ th {
   .exp-compare { grid-template-columns: 1fr; }
   .mobile-map-trigger { display: inline-flex; }
   .nav-panel { display: none; }
-  .options-list { padding-bottom: 18px; }
+  .options-list { padding-bottom: 6px; }
   .runner-nav-bar {
-    position: sticky;
-    bottom: 62px;
+    position: static;
     display: grid !important;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
     gap: 8px !important;
-    background: var(--surface);
-    padding: 10px 12px !important;
-    margin: 16px -16px -20px !important;
-    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-    box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.08);
-    z-index: 15;
+    background: transparent;
+    padding: 16px 0 0 !important;
+    margin: 20px 0 0 !important;
+    border-radius: 0;
+    box-shadow: none;
   }
   .runner-nav-bar .btn {
-    padding: 9px 10px;
+    padding: 10px 8px;
     font-size: 12.5px;
     white-space: nowrap;
   }
@@ -2299,4 +2321,624 @@ th {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ==========================================================================
+   V6 Studio Polish: Tactile Dot Canvas, Command Palette (Ctrl+K),
+   Zen Focus Mode, 7-Day Activity Bars, Font Switcher & Mobile Reading Tabs
+   ========================================================================== */
+
+/* Subtle Architectural Paper-Studio Dot Canvas */
+body {
+  background-image: radial-gradient(rgba(20, 24, 31, 0.055) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+[data-theme="dark"] body {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+}
+
+/* Zen Focus Mode (distraction-free exam sanctuary) */
+body.zen-mode .sidebar,
+body.zen-mode .mobile-bottom-nav {
+  display: none !important;
+}
+
+body.zen-mode .main-area {
+  max-width: 1060px;
+  padding-top: 22px;
+}
+
+/* Reader Font Size Scaling */
+.font-sm .q-text, .font-sm .passage-para { font-size: 14.8px; }
+.font-lg .q-text { font-size: 20.5px; }
+.font-lg .passage-para { font-size: 17.8px; }
+.font-lg .opt-btn { font-size: 17px; }
+
+/* 7-Day Activity Mini-Chart inside Momentum Panel */
+.activity-7d {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  align-items: end;
+  height: 54px;
+  padding: 6px 2px 0;
+}
+
+.act-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+.act-bar {
+  width: 100%;
+  max-width: 24px;
+  min-height: 5px;
+  border-radius: 6px 6px 3px 3px;
+  background: var(--bg-subtle);
+  transition: height 0.5s var(--ease-spring), background 0.2s;
+}
+
+.act-bar.has-val {
+  background: var(--primary);
+}
+
+.act-bar.is-today {
+  background: var(--coral);
+}
+
+.act-day {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* Clickable Weak Skill Row */
+.weak-row-btn {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1.5px solid transparent;
+  border-radius: 11px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  cursor: pointer;
+  font-family: inherit;
+  color: inherit;
+  transition: background 0.15s, border-color 0.15s, transform 0.15s var(--ease-spring);
+}
+
+.weak-row-btn:hover {
+  background: var(--surface-2);
+  border-color: var(--primary);
+  transform: translateX(3px);
+}
+
+/* Command Palette (Ctrl + K Spotlight) */
+.cmd-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 15, 22, 0.56);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10vh 16px 20px;
+  z-index: 130;
+  animation: fadeIn 0.15s ease;
+}
+
+.cmd-box {
+  background: var(--surface);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 20px;
+  width: 100%;
+  max-width: 580px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: popIn 0.2s var(--ease-spring);
+}
+
+.cmd-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cmd-input-wrap input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 15.5px;
+  font-weight: 600;
+  font-family: inherit;
+  outline: none;
+}
+
+.cmd-results {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.cmd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 13px;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.12s;
+}
+
+.cmd-item:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.cmd-kbd {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+/* Mobile Reading Split-Tab Switcher (hidden on desktop!) */
+.mobile-reading-tabs {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .mobile-reading-tabs.is-reading {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    padding: 5px;
+    border-radius: 13px;
+    margin-bottom: 14px;
+    position: sticky;
+    top: 62px;
+    z-index: 18;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .mrt-btn {
+    padding: 9px 10px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .mrt-btn.active {
+    background: var(--ink-stage);
+    color: #fff;
+  }
+
+  .quiz-layout.reading-split.mob-show-passage #questionCard {
+    display: none;
+  }
+
+  .quiz-layout.reading-split.mob-show-question #passagePane {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   V7 Interactive Visual Grammar Lab (Structure & Written Expression)
+   X-Ray Strikethrough • Animated Word-Swap Inversion • Sentence Doctor
+   ========================================================================== */
+.lab-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  max-width: 100%;
+}
+
+.lab-stage {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px 26px;
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.lab-stage .pill,
+.iless-card .pill {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.lab-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--coral-soft);
+  color: var(--coral);
+  margin-bottom: 10px;
+}
+
+.lab-canvas {
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  padding: 22px 20px;
+  margin: 14px 0 16px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.9;
+  text-align: center;
+}
+
+/* Lab 1: X-Ray SVA Prepositional Phrase Collapse */
+.xray-subj {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 800;
+  border: 1.5px solid rgba(37, 99, 235, 0.25);
+}
+
+.xray-distractor {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 7px;
+  transition: all 0.42s var(--ease-spring);
+  margin: 0 3px;
+}
+
+.xray-active .xray-distractor {
+  background: var(--rose-soft);
+  color: var(--rose);
+  text-decoration: line-through;
+  opacity: 0.42;
+  transform: scale(0.92);
+}
+
+.xray-verb {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 8px;
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  font-weight: 800;
+  border: 1.5px solid rgba(5, 150, 105, 0.3);
+  transition: transform 0.3s var(--ease-spring);
+}
+
+.xray-active .xray-verb {
+  transform: scale(1.08);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+}
+
+/* Lab 2: Animated Inversion Word Tiles */
+.inv-track {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 62px;
+}
+
+.word-tile {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border-radius: 11px;
+  font-size: 16px;
+  font-weight: 800;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 2px 0 var(--border);
+  transition: transform 0.45s var(--ease-spring), background 0.25s, border-color 0.25s, color 0.25s;
+}
+
+.word-tile.tile-neg {
+  background: var(--coral);
+  color: #fff;
+  border-color: var(--coral);
+  box-shadow: 0 3px 0 #c93818;
+  animation: popIn 0.3s var(--ease-spring);
+}
+
+.word-tile.tile-aux {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.word-tile.tile-subj {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border-color: rgba(217, 119, 6, 0.4);
+}
+
+.word-tile.tile-verb {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  border-color: rgba(5, 150, 105, 0.35);
+}
+
+/* Lab 3: Sentence Doctor (Clickable Underlined Chips + Live Heal) */
+.doc-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  margin: 2px 2px;
+  border-radius: 8px;
+  border: 1.5px dashed var(--primary);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s var(--ease-spring);
+}
+
+.doc-chip:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
+  transform: translateY(-2px);
+}
+
+.doc-chip.doc-wrong-pick {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+  animation: wrongShake 0.3s ease;
+}
+
+.doc-chip.doc-spotted {
+  border-style: solid;
+  border-color: var(--rose);
+  background: var(--rose-soft);
+  color: var(--rose);
+}
+
+.doc-chip.doc-healed {
+  border-style: solid;
+  border-color: var(--emerald);
+  background: var(--emerald);
+  color: #fff;
+  animation: correctPop 0.3s var(--ease-spring);
+}
+
+.doc-repair-dock {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+  animation: staggerUp 0.22s var(--ease-spring);
+}
+
+/* Lab 4: Interactive Clause Switcher */
+.switch-pill-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 100%;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.sw-btn {
+  padding: 7px 14px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.16s;
+}
+
+.sw-btn.active {
+  background: var(--ink-stage);
+  color: #fff;
+}
+
+/* Live Inline Repair Tag on Written Expression Questions after Answering! */
+.we-fix-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 7px;
+  background: var(--emerald);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 800;
+  vertical-align: baseline;
+  animation: popIn 0.28s var(--ease-spring);
+}
+
+/* ==========================================================================
+   V8 Interactive Hands-On Lesson Cards (Replaces Static Text Cards!)
+   Live Before/After Morph + Embedded Practice Widget inside EVERY Lesson!
+   ========================================================================== */
+.iless-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-xs);
+  transition: border-color 0.2s;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.iless-card.mastered {
+  border-color: var(--emerald);
+}
+
+.iless-demo {
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  padding: 15px 18px;
+  margin: 12px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.iless-sent {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.65;
+  flex: 1;
+  min-width: 220px;
+}
+
+.iless-sent.state-wrong {
+  color: var(--rose);
+}
+
+.iless-sent.state-right {
+  color: var(--emerald);
+  animation: correctPop 0.28s var(--ease-spring);
+}
+
+.iless-practice {
+  margin-top: 14px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+}
+
+.iless-p-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.iless-p-q {
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.7;
+  margin-bottom: 12px;
+}
+
+.iless-opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.iless-opt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.14s var(--ease-spring);
+}
+
+.iless-opt:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  transform: translateY(-1px);
+}
+
+.iless-opt.ok {
+  border-color: var(--emerald);
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  animation: correctPop 0.25s var(--ease-spring);
+}
+
+.iless-opt.bad {
+  border-color: var(--rose);
+  background: var(--rose-soft);
+  color: var(--rose);
+  animation: wrongShake 0.28s ease;
+}
+
+.iless-fb {
+  margin-top: 10px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+@media (max-width: 768px) {
+  .main-area > section { min-width: 0; max-width: 100%; }
+  .lab-stage { padding: 16px 14px; }
+  .lab-stage h2, .lab-stage h3 { font-size: 17px !important; line-height: 1.35; }
+  .lab-canvas {
+    padding: 15px 12px;
+    font-size: 15.5px;
+    line-height: 1.75;
+    overflow-wrap: break-word;
+    max-width: 100%;
+  }
+  .word-tile { padding: 6px 10px; font-size: 14px; }
+  .lab-stage .btn, .iless-demo .btn {
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+  }
+  .iless-card { padding: 16px 14px; }
+  .iless-demo { padding: 12px 13px; }
+  .iless-sent { min-width: 0; font-size: 15px; }
+  .iless-practice { padding: 13px 12px; }
+  .iless-opts { grid-template-columns: 1fr; }
+  .guide-tabs { padding: 5px; gap: 4px; }
+  .guide-tab-btn { padding: 7px 10px; font-size: 12.5px; }
 }

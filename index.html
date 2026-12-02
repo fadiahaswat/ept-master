@@ -52,8 +52,12 @@
       </nav>
 
       <div class="sidebar-footer">
+        <button class="btn btn-outline btn-sm" id="openCmdBtn" title="Cari cepat materi & mode (Ctrl+K)">🔍 Cari Cepat <span class="cmd-kbd">Ctrl K</span></button>
         <button class="btn btn-primary btn-sm" id="openSyncBtn" title="Sinkronisasi otomatis antar HP & Laptop via GitHub Gist">☁️ Cloud Sync</button>
-        <button class="btn btn-outline btn-sm" id="themeToggleBtn">🌙 Mode Gelap</button>
+        <div style="display:flex; gap:6px;">
+          <button class="btn btn-outline btn-sm" style="flex:1;" id="themeToggleBtn">🌙 Gelap</button>
+          <button class="btn btn-outline btn-sm" id="sfxToggleBtn" title="Suara efek tombol & jawaban">🔊</button>
+        </div>
         <div style="display:flex; gap:6px;">
           <button class="btn btn-ghost btn-sm" style="flex:1;" id="exportBtn" title="Backup progres ke JSON">💾 Backup</button>
           <button class="btn btn-ghost btn-sm" style="flex:1;" id="importBtn" title="Pulihkan progres dari JSON">📂 Restore</button>
@@ -142,6 +146,7 @@
                   </div>
                 </div>
               </div>
+              <div class="activity-7d" id="activity7d" title="Aktivitas belajar 7 hari terakhir"></div>
             </div>
 
             <div class="goal-inline-grid">
@@ -465,8 +470,10 @@
             <strong id="runnerTitle" style="font-size:15px;">Latihan Pintar</strong>
             <span class="pill pill-primary" id="runnerProgressPill">Soal 1 / 20</span>
           </div>
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <span class="combo-pill hidden" id="comboPill">🔥 Combo x0</span>
+            <button class="btn btn-outline btn-sm" id="fontSizeBtn" title="Ubah ukuran teks soal">Aa</button>
+            <button class="btn btn-outline btn-sm" id="zenModeBtn" title="Mode Fokus tanpa gangguan">🧘 Fokus</button>
             <div class="timer-wrap hidden" id="timerWrap">
               <svg class="timer-ring-svg" viewBox="0 0 24 24">
                 <circle class="timer-ring-bg" cx="12" cy="12" r="9.5"></circle>
@@ -476,6 +483,12 @@
             </div>
             <button class="btn btn-emerald btn-sm" id="finishSessionBtn">✓ Selesai &amp; Nilai</button>
           </div>
+        </div>
+
+        <!-- Mobile Reading Split-Tab Switcher (only shown on smartphone during Reading!) -->
+        <div class="mobile-reading-tabs" id="mobileReadingTabs">
+          <button class="mrt-btn active" id="mrtPassageBtn">📖 Baca Teks</button>
+          <button class="mrt-btn" id="mrtQuestionBtn">❓ Jawab Soal</button>
         </div>
 
         <div class="quiz-layout" id="runnerLayout">
@@ -676,7 +689,8 @@
         </div>
 
         <div class="guide-tabs" id="guideTabs">
-          <button class="guide-tab-btn active" data-gtab="zero">🌱 Mulai Dari Nol</button>
+          <button class="guide-tab-btn active" data-gtab="lab">🔬 Grammar Lab (Praktek Visual)</button>
+          <button class="guide-tab-btn" data-gtab="zero">🌱 Mulai Dari Nol</button>
           <button class="guide-tab-btn" data-gtab="structure">🧩 Structure (17)</button>
           <button class="guide-tab-btn" data-gtab="written">✏️ Written Exp (9)</button>
           <button class="guide-tab-btn" data-gtab="listening">🎧 Listening (6)</button>
@@ -691,8 +705,84 @@
         </div>
         <div id="guideSearchResults" class="hidden"></div>
 
+        <!-- TAB LAB: INTERACTIVE VISUAL GRAMMAR LAB (STRUCTURE & WRITTEN EXPRESSION) -->
+        <div class="guide-pane" id="gtab-lab">
+          <div class="lab-grid">
+            <!-- LAB 1: X-RAY CORET JEBAKAN (SUBJECT-VERB AGREEMENT) -->
+            <div class="lab-stage">
+              <span class="lab-badge">✂️ Lab 1 • Subject-Verb Agreement</span>
+              <h4 style="font-size:18px; font-weight:800; margin-bottom:4px;">X-Ray Coret Jebakan (Lihat Subjek Asli dalam 2 Detik!)</h4>
+              <p class="page-desc">Klik tombol <strong>Aktifkan X-Ray</strong> untuk melihat bagaimana keterangan panjang di tengah kalimat dicoret sehingga Subjek Asli dan Kata Kerjanya langsung menempel!</p>
+              <div class="lab-canvas" id="xrayCanvas"></div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button class="btn btn-coral btn-sm" id="xrayToggleBtn">✂️ Aktifkan X-Ray (Coret Jebakan)</button>
+                  <button class="btn btn-outline btn-sm" id="xrayNextBtn">Contoh Berikutnya →</button>
+                </div>
+                <span class="pill pill-emerald" id="xrayNote">Subjek Tunggal → Verb + s</span>
+              </div>
+            </div>
+
+            <!-- LAB 2: MESIN ANIMASI INVERSI -->
+            <div class="lab-stage">
+              <span class="lab-badge">🔄 Lab 2 • Inversion Visualizer</span>
+              <h4 style="font-size:18px; font-weight:800; margin-bottom:4px;">Mesin Tukar Posisi Inversi (Lihat Kata Melompat!)</h4>
+              <p class="page-desc">Susah membayangkan kenapa urutan kata dibalik? Klik tombol di bawah untuk melihat <strong>Kata Bantu melompat ke depan Subjek</strong> secara langsung!</p>
+              <div class="lab-canvas">
+                <div class="inv-track" id="invTrack"></div>
+              </div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button class="btn btn-primary btn-sm" id="invToggleBtn">⚡ Aktifkan Inversi!</button>
+                  <button class="btn btn-outline btn-sm" id="invNextBtn">Ganti Pola Inversi →</button>
+                </div>
+                <span class="pill pill-primary" id="invCaption">Kalimat Normal: Subjek + Auxiliary + Verb</span>
+              </div>
+            </div>
+
+            <!-- LAB 3: DOKTER KALIMAT (HANDS-ON WRITTEN EXPRESSION REPAIR) -->
+            <div class="lab-stage" style="border-left:5px solid var(--emerald);">
+              <span class="lab-badge" style="background:var(--emerald-soft); color:var(--emerald);">🩺 Lab 3 • Praktek Written Expression</span>
+              <h4 style="font-size:18px; font-weight:800; margin-bottom:4px;">Dokter Kalimat — Klik Kata yang Salah &amp; Sembuhkan Langsung!</h4>
+              <p class="page-desc">Bukan cuma pilih A/B/C/D! <strong>Langkah 1:</strong> Klik langsung kata bergaris putus yang salah di dalam kalimat. <strong>Langkah 2:</strong> Pilih perbaikan yang benar untuk menyembuhkan kalimatnya!</p>
+              <div class="lab-canvas" id="docCanvas"></div>
+              <div id="docRepairDock" class="doc-repair-dock hidden"></div>
+              <div id="docFeedback" style="font-size:13.8px; text-align:center; margin-top:12px; min-height:22px;"></div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:14px; flex-wrap:wrap;">
+                <span class="pill pill-emerald" id="docScorePill">🩺 Disembuhkan: 0 / 10</span>
+                <button class="btn btn-outline btn-sm" id="docNextBtn">Kalimat Berikutnya →</button>
+              </div>
+            </div>
+
+            <!-- LAB 4: DETEKTOR LIVE DESPITE VS ALTHOUGH & V-ING VS V3 -->
+            <div class="lab-stage">
+              <span class="lab-badge" style="background:var(--primary-soft); color:var(--primary);">⚡ Lab 4 • Sakelar Visual Pola EPT</span>
+              <h4 style="font-size:18px; font-weight:800; margin-bottom:4px;">Sakelar Hidup: Despite vs Although &amp; Aktif (V-ing) vs Pasif (V3)</h4>
+              <p class="page-desc">Geser sakelar di bawah dan perhatikan bagaimana perubahan 1 kata langsung mengubah pilihan jawaban yang benar!</p>
+              <div class="grid-2" style="margin-bottom:0; margin-top:14px;">
+                <div class="step-item" style="text-align:center;">
+                  <div class="switch-pill-bar">
+                    <button class="sw-btn active" id="swPhraseBtn">Cuma Benda</button>
+                    <button class="sw-btn" id="swClauseBtn">Ada Pelaku + Aksi</button>
+                  </div>
+                  <div id="swConnVisual" style="font-size:16px; font-weight:700; margin:10px 0; line-height:1.6;"></div>
+                  <div id="swConnRule" style="font-size:12.5px; color:var(--text-muted);"></div>
+                </div>
+                <div class="step-item" style="text-align:center;">
+                  <div class="switch-pill-bar">
+                    <button class="sw-btn active" id="swActiveBtn">Aktif (Me-...)</button>
+                    <button class="sw-btn" id="swPassiveBtn">Pasif (Di-...)</button>
+                  </div>
+                  <div id="swPartVisual" style="font-size:16px; font-weight:700; margin:10px 0; line-height:1.6;"></div>
+                  <div id="swPartRule" style="font-size:12.5px; color:var(--text-muted);"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- TAB 0: MULAI DARI NOL -->
-        <div class="guide-pane" id="gtab-zero">
+        <div class="guide-pane hidden" id="gtab-zero">
           <div class="rule-card" style="border-left:5px solid var(--emerald);">
             <div class="rule-head">
               <h4>👋 Langkah 0: Kenali 4 Jenis Kata Paling Penting</h4>
@@ -827,6 +917,18 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- Spotlight Command Palette (Ctrl + K) -->
+  <div class="cmd-backdrop hidden" id="cmdModal">
+    <div class="cmd-box">
+      <div class="cmd-input-wrap">
+        <span style="font-size:18px;">🔍</span>
+        <input type="text" id="cmdInput" placeholder="Cari materi, mode ujian, atau topik (misal: Inversion, Blitz, Sync)..." autocomplete="off" />
+        <span class="cmd-kbd">ESC</span>
+      </div>
+      <div class="cmd-results" id="cmdResults"></div>
+    </div>
   </div>
 
   <!-- GitHub Gist Cloud Sync Modal -->
