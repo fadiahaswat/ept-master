@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#14181f" />
+  <title>EPT Master 3000 — Next-Gen EPT & TOEFL ITP Studio</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+  <link rel="stylesheet" href="assets/styles.css" />
+</head>
+<body>
+  <!-- Continuous Session Progress Hairline (visible during Runner) -->
+  <div class="runner-progress-hairline hidden" id="runnerHairline">
+    <div class="runner-progress-fill" id="runnerHairlineFill"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Desktop Studio Rail / Compact Mobile Top Bar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">EPT</div>
+        <div>
+          <div class="brand-title">EPT Master</div>
+          <div class="brand-sub" id="sidebarBankCount">3.020 Soal Terverifikasi</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <div class="nav-section-label">Belajar</div>
+        <button class="nav-btn active" data-view="dashboard">
+          <span class="nav-icon">⚡</span> Dashboard
+        </button>
+        <button class="nav-btn" data-view="practice">
+          <span class="nav-icon">🎯</span> Latihan Pintar
+        </button>
+        <button class="nav-btn" data-view="exam">
+          <span class="nav-icon">🏆</span> Simulasi &amp; Blitz
+        </button>
+        <button class="nav-btn" data-view="flashcards">
+          <span class="nav-icon">🃏</span> Flashcard Vocab
+        </button>
+
+        <div class="nav-section-label">Review &amp; Materi</div>
+        <button class="nav-btn" data-view="mistakes">
+          <span class="nav-icon">📌</span> Salah &amp; Catatan
+          <span class="nav-badge hidden" id="mistakeBadge">0</span>
+        </button>
+        <button class="nav-btn" data-view="guide">
+          <span class="nav-icon">📘</span> Materi Lengkap
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-primary btn-sm" id="openSyncBtn" title="Sinkronisasi otomatis antar HP & Laptop via GitHub Gist">☁️ Cloud Sync</button>
+        <button class="btn btn-outline btn-sm" id="themeToggleBtn">🌙 Mode Gelap</button>
+        <div style="display:flex; gap:6px;">
+          <button class="btn btn-ghost btn-sm" style="flex:1;" id="exportBtn" title="Backup progres ke JSON">💾 Backup</button>
+          <button class="btn btn-ghost btn-sm" style="flex:1;" id="importBtn" title="Pulihkan progres dari JSON">📂 Restore</button>
+          <input type="file" id="importFileInput" accept=".json" class="hidden" />
+        </div>
+      </div>
+    </aside>
+
+    <!-- Native Mobile Bottom Tab Bar -->
+    <nav class="mobile-bottom-nav" aria-label="Navigasi Mobile">
+      <button class="mob-nav-btn active" data-view="dashboard"><span class="m-ic">⚡</span>Home</button>
+      <button class="mob-nav-btn" data-view="practice"><span class="m-ic">🎯</span>Latihan</button>
+      <button class="mob-nav-btn" data-view="exam"><span class="m-ic">🏆</span>Simulasi</button>
+      <button class="mob-nav-btn" data-view="flashcards"><span class="m-ic">🃏</span>Vocab</button>
+      <button class="mob-nav-btn" data-view="guide"><span class="m-ic">📘</span>Materi</button>
+    </nav>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <!-- ==================== VIEW: DASHBOARD ==================== -->
+      <section id="view-dashboard" class="view-enter">
+        <div class="page-header">
+          <div>
+            <div class="eyebrow">✦ EPT / TOEFL ITP Mastery Studio</div>
+            <h1 class="page-title">Siap Naik Level Hari Ini?</h1>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <span class="pill pill-coral" id="streakPill">🔥 Streak: 1 Hari</span>
+            <span class="pill pill-primary" id="targetPill">🎯 Target: 550+</span>
+          </div>
+        </div>
+
+        <!-- Asymmetric Bento Hero Stage -->
+        <div class="bento-hero">
+          <!-- Left: Readiness & Score Stage -->
+          <div class="score-stage">
+            <div class="stage-top">
+              <span class="pill" style="background:rgba(255,255,255,0.12); color:#fff;">📊 Estimasi Skor Resmi (310–677)</span>
+              <span id="examCountdownText" style="font-size:12.5px; font-weight:700; color:#fbbf24;">Atur tanggal ujian →</span>
+            </div>
+
+            <div class="stage-score-row">
+              <div class="score-gauge-wrap">
+                <svg class="score-gauge-svg" viewBox="0 0 118 118">
+                  <circle class="gauge-track" cx="59" cy="59" r="50"></circle>
+                  <circle class="gauge-fill" id="scoreGaugeFill" cx="59" cy="59" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16"></circle>
+                </svg>
+                <div class="score-gauge-center">
+                  <span class="stage-score-num" id="statEstScore">—</span>
+                  <span class="stage-score-max">/ 677</span>
+                </div>
+              </div>
+              <div>
+                <div class="stage-headline" id="statEstBand">Kerjakan soal untuk mulai estimasi</div>
+                <p class="stage-sub">Latih 3.020 soal berpola resmi dengan audio Neural HD, pembahasan detail Bahasa Indonesia, &amp; analisis kelemahan real-time.</p>
+              </div>
+            </div>
+
+            <div class="stage-actions">
+              <button class="btn btn-coral" id="dashBoosterBtn">🚀 Drill 6 Pola 650+</button>
+              <button class="btn btn-white" id="dashStartSimBtn">⏱️ Simulasi Penuh</button>
+              <button class="btn btn-glass" id="dashQuickDrillBtn">⚡ Latihan Cepat</button>
+              <button class="btn btn-glass" id="dashWeakDrillBtn">🎯 Review Salah</button>
+            </div>
+          </div>
+
+          <!-- Right: Daily Momentum & Targets -->
+          <div class="momentum-panel">
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+                <strong style="font-size:15px;">Momentum Harian</strong>
+                <span class="pill pill-emerald" id="dailyGoalBadge">Aktif</span>
+              </div>
+              <div class="momentum-ring-row">
+                <div class="daily-ring-wrap">
+                  <svg class="daily-ring-svg" viewBox="0 0 76 76">
+                    <circle class="daily-ring-track" cx="38" cy="38" r="32"></circle>
+                    <circle class="daily-ring-fill" id="dailyRingFill" cx="38" cy="38" r="32" stroke-dasharray="201.06" stroke-dashoffset="201.06"></circle>
+                  </svg>
+                  <div class="daily-ring-label" id="dailyRingPct">0%</div>
+                </div>
+                <div style="flex:1;">
+                  <div style="font-size:14.5px; font-weight:800; line-height:1.3;" id="dailyGoalLabel">📅 Target Harian: 0 / 30 soal hari ini</div>
+                  <div class="prog-track" style="margin-top:9px;">
+                    <div class="prog-fill coral" id="dailyGoalFill" style="width:0%"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="goal-inline-grid">
+              <div class="goal-mini">
+                <label for="goalScoreSelect">Target Skor</label>
+                <select id="goalScoreSelect">
+                  <option value="500">500+</option>
+                  <option value="550" selected>550+</option>
+                  <option value="575">575+</option>
+                  <option value="600">600+</option>
+                  <option value="625">625+</option>
+                  <option value="650">650+</option>
+                </select>
+              </div>
+              <div class="goal-mini">
+                <label for="goalDailySelect">Target/Hari</label>
+                <select id="goalDailySelect">
+                  <option value="15">15 soal</option>
+                  <option value="30" selected>30 soal</option>
+                  <option value="50">50 soal</option>
+                  <option value="80">80 soal</option>
+                </select>
+              </div>
+              <div class="goal-mini">
+                <label for="goalExamDate">Tgl Ujian</label>
+                <input type="date" id="goalExamDate" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Smart Personal Recommendation Strip (data-driven from user history) -->
+        <div class="rec-strip stagger-in stagger-2" id="recStrip">
+          <div>
+            <div style="font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:var(--coral); margin-bottom:2px;">💡 Rekomendasi Cerdas Hari Ini</div>
+            <div style="font-size:14.5px; font-weight:700; color:var(--text);" id="recMessage">Mulai latihan pertamamu atau kerjakan Mini EPT Express untuk memetakan skor awalmu!</div>
+          </div>
+          <button class="btn btn-coral btn-sm" id="recActionBtn">🚀 Mulai Rekomendasi</button>
+        </div>
+
+        <!-- Learning Milestones & Achievements (live from real progress) -->
+        <div class="milestones-row stagger-in stagger-3" id="milestonesRow"></div>
+
+        <!-- Clean Typographic Metrics Strip -->
+        <div class="metrics-strip">
+          <div class="metric-cell">
+            <span class="stat-label">Total Dikerjakan</span>
+            <span class="stat-value" id="statSolved">0</span>
+            <span class="stat-sub" id="statSolvedPct">0% dari 3.020 soal</span>
+          </div>
+          <div class="metric-cell">
+            <span class="stat-label">Akurasi Rata-rata</span>
+            <span class="stat-value" id="statAccuracy" style="color:var(--emerald);">0%</span>
+            <span class="stat-sub" id="statCorrectCount">0 benar / 0 soal</span>
+          </div>
+          <div class="metric-cell">
+            <span class="stat-label">Bank Review Salah</span>
+            <span class="stat-value" id="statMistakes" style="color:var(--coral);">0</span>
+            <span class="stat-sub" id="statBookmarks">0 soal di-bookmark</span>
+          </div>
+          <div class="metric-cell">
+            <span class="stat-label">Simulasi Selesai</span>
+            <span class="stat-value" id="simCountNum" style="color:var(--primary);">0</span>
+            <span class="stat-sub" id="simCountPill">0 Simulasi</span>
+          </div>
+        </div>
+
+        <!-- Open Editorial Split: Section Mastery + Weakest Skills -->
+        <div class="editorial-split">
+          <div class="panel-clean">
+            <div class="card-title">
+              <span>Progres per Bagian Ujian</span>
+              <span class="pill pill-sky">5 Bank Soal</span>
+            </div>
+            <div id="sectionProgressList"></div>
+          </div>
+
+          <div class="panel-clean">
+            <div class="card-title">
+              <span>Topik Prioritas (Terlemah)</span>
+              <button class="btn btn-outline btn-sm" id="practiceWeakestBtn">🎯 Latih Sekarang</button>
+            </div>
+            <div id="weakSkillsList">
+              <p class="page-desc">Kerjakan minimal 10 soal untuk melihat topik terlemah yang perlu diprioritaskan!</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Score Chart + History -->
+        <div class="editorial-split chart-history-split">
+          <div class="panel-clean">
+            <div class="card-title">
+              <span>📈 Tren Skor Simulasi</span>
+              <span class="pill pill-emerald" id="chartTargetBadge">Target: 550</span>
+            </div>
+            <div class="chart-wrap" id="scoreChartWrap">
+              <p class="page-desc" style="text-align:center; padding:22px 0;">Selesaikan minimal 1 Simulasi untuk melihat grafik tren skormu!</p>
+            </div>
+          </div>
+
+          <div class="panel-clean">
+            <div class="card-title">
+              <span>Riwayat Simulasi EPT</span>
+              <span class="pill pill-violet">Skala Resmi</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tanggal</th>
+                    <th>Mode</th>
+                    <th>S1</th>
+                    <th>S2</th>
+                    <th>S3</th>
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody id="examHistoryBody">
+                  <tr><td colspan="6" style="color:var(--text-muted); text-align:center; padding:18px;">Belum ada riwayat simulasi.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: SMART PRACTICE ==================== -->
+      <section id="view-practice" class="hidden view-enter">
+        <div class="page-header">
+          <div>
+            <div class="eyebrow">🎯 Custom Training Studio</div>
+            <h1 class="page-title">Latihan Pintar</h1>
+            <p class="page-desc">Pilih bagian ujian favoritmu di bawah, lalu sesuaikan topik, level, dan jumlah soal tanpa pengulangan pola.</p>
+          </div>
+        </div>
+
+        <!-- Visual Interactive Section Tile Picker -->
+        <div class="section-picker" id="sectionPicker">
+          <button class="sec-tile selected" data-val="all">
+            <div class="sec-tile-top"><span>✨ Semua Bagian</span><span class="pill pill-primary">Campuran</span></div>
+            <span class="sec-tile-desc">Latihan acak seimbang dari semua bagian EPT.</span>
+          </button>
+          <button class="sec-tile" data-val="listening">
+            <div class="sec-tile-top"><span>🎧 Listening Audio</span><span class="pill pill-sky" id="cntListening">250</span></div>
+            <span class="sec-tile-desc">Audio Neural HD Part A, B &amp; C dengan transkrip.</span>
+          </button>
+          <button class="sec-tile" data-val="structure">
+            <div class="sec-tile-top"><span>🧩 Structure</span><span class="pill pill-primary" id="cntStruct">1.249</span></div>
+            <span class="sec-tile-desc">18 topik grammar melengkapi kalimat EPT.</span>
+          </button>
+          <button class="sec-tile" data-val="written">
+            <div class="sec-tile-top"><span>✏️ Written Exp</span><span class="pill pill-violet" id="cntSwe">748</span></div>
+            <span class="sec-tile-desc">Deteksi kesalahan bergaris bawah (A)–(D).</span>
+          </button>
+          <button class="sec-tile" data-val="reading">
+            <div class="sec-tile-top"><span>📖 Reading</span><span class="pill pill-emerald" id="cntRead">456</span></div>
+            <span class="sec-tile-desc">58 teks akademik split-screen lintas disiplin.</span>
+          </button>
+          <button class="sec-tile" data-val="vocab">
+            <div class="sec-tile-top"><span>📚 Vocab &amp; Idioms</span><span class="pill pill-amber" id="cntRdVoc">317</span></div>
+            <span class="sec-tile-desc">AWL, Phrasal Verbs &amp; Confusable Words.</span>
+          </button>
+        </div>
+
+        <div class="panel-clean" style="margin-bottom:20px;">
+          <div class="card-title">Filter Lanjutan</div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="pracSection">Bagian Terpilih</label>
+              <select id="pracSection">
+                <option value="all">Semua Bagian (Campuran)</option>
+                <option value="listening">Section 1: Listening Comprehension (Audio)</option>
+                <option value="structure">Section 2A: Structure (Melengkapi Kalimat)</option>
+                <option value="written">Section 2B: Written Expression (Cari Kesalahan)</option>
+                <option value="reading">Section 3: Reading Comprehension (Teks Akademik)</option>
+                <option value="vocab">Bonus: Academic Vocabulary &amp; Idioms</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pracSkill">Topik / Skill Spesifik</label>
+              <select id="pracSkill">
+                <option value="all">Semua Topik</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pracDiff">Tingkat Kesulitan</label>
+              <select id="pracDiff">
+                <option value="all">Semua Level</option>
+                <option value="easy">Easy (Pemula)</option>
+                <option value="medium">Medium (Standar EPT)</option>
+                <option value="hard">Hard (Target 650+)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pracStatus">Prioritas Soal</label>
+              <select id="pracStatus">
+                <option value="unseen">Prioritas Belum Dikerjakan</option>
+                <option value="all">Semua Soal (Acak)</option>
+                <option value="mistakes">Hanya Soal Pernah Salah</option>
+                <option value="bookmarked">Hanya Soal di-Bookmark</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pracCount">Jumlah Soal</label>
+              <select id="pracCount">
+                <option value="10">10 Soal (Pemanasan)</option>
+                <option value="20" selected>20 Soal (Standar)</option>
+                <option value="40">40 Soal (Intensif)</option>
+                <option value="60">60 Soal (Maraton)</option>
+                <option value="100">100 Soal (Super Drill)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pracFeedback">Mode Pembahasan</label>
+              <select id="pracFeedback">
+                <option value="instant" selected>Langsung Muncul Setelah Menjawab</option>
+                <option value="end">Tampilkan Semua di Akhir Sesi</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-top:8px; border-top:1px solid var(--border);">
+            <span class="pill pill-emerald" id="pracMatchCount">Tersedia: 3.020 soal cocok</span>
+            <button class="btn btn-primary" id="startPracticeBtn">🚀 Mulai Sesi Latihan</button>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+          <span style="font-size:13px; font-weight:700; color:var(--text-muted);">Mulai Cepat:</span>
+          <button class="btn btn-outline btn-sm quick-sec-btn" data-sec="listening">🎧 20 Listening</button>
+          <button class="btn btn-outline btn-sm quick-sec-btn" data-sec="structure">🧩 20 Structure</button>
+          <button class="btn btn-outline btn-sm quick-sec-btn" data-sec="written">✏️ 20 Written Exp</button>
+          <button class="btn btn-outline btn-sm quick-sec-btn" data-sec="reading">📖 2 Teks Reading</button>
+          <button class="btn btn-outline btn-sm quick-sec-btn" data-sec="vocab">📚 20 Vocab</button>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: EXAM SIMULATION & BLITZ ==================== -->
+      <section id="view-exam" class="hidden view-enter">
+        <div class="page-header">
+          <div>
+            <div class="eyebrow">🏆 Arena Ujian Resmi</div>
+            <h1 class="page-title">Simulasi EPT &amp; Speed Blitz</h1>
+            <p class="page-desc">Pilih mode simulasi sesuai waktumu. Full &amp; Mini Simulation menghasilkan skor skala resmi 310–677 yang tercatat otomatis di grafik tren.</p>
+          </div>
+        </div>
+
+        <div class="arena-grid">
+          <div class="arena-card arena-full">
+            <div>
+              <span class="pill" style="background:rgba(255,255,255,0.14); color:#fff; margin-bottom:14px;">🏆 140 Soal • 115 Menit</span>
+              <h3 style="font-size:21px; font-weight:800; margin-bottom:8px;">Full EPT Simulation</h3>
+              <p class="page-desc" style="margin-bottom:14px;">Simulasi penuh standar resmi TOEFL ITP / EPT untuk melatih stamina ujian asli:</p>
+              <ul style="padding-left:18px; font-size:13.5px; line-height:1.8;">
+                <li><strong>Listening:</strong> 50 soal (35 menit)</li>
+                <li><strong>Structure &amp; WE:</strong> 40 soal (25 menit)</li>
+                <li><strong>Reading:</strong> 50 soal (55 menit)</li>
+              </ul>
+            </div>
+            <button class="btn btn-white" id="startFullExamBtn">⏱️ Mulai Full Simulation</button>
+          </div>
+
+          <div class="arena-card arena-mini">
+            <div>
+              <span class="pill pill-emerald" style="margin-bottom:14px;">⚡ 35 Soal • 30 Menit</span>
+              <h3 style="font-size:21px; font-weight:800; margin-bottom:8px;">Mini EPT Express</h3>
+              <p class="page-desc" style="margin-bottom:14px;">Evaluasi cepat harian dengan tetap mendapatkan konversi skor skala resmi 310–677:</p>
+              <ul style="padding-left:18px; font-size:13.5px; line-height:1.8;">
+                <li><strong>Listening:</strong> 12 soal (9 menit)</li>
+                <li><strong>Structure &amp; WE:</strong> 11 soal (7 menit)</li>
+                <li><strong>Reading:</strong> 12 soal (14 menit)</li>
+              </ul>
+            </div>
+            <button class="btn btn-emerald" id="startMiniExamBtn">⚡ Mulai Mini Express</button>
+          </div>
+
+          <div class="arena-card arena-blitz">
+            <div>
+              <span class="pill pill-coral" style="margin-bottom:14px;">🔥 15 Soal • 5 Menit</span>
+              <h3 style="font-size:21px; font-weight:800; margin-bottom:8px;">Grammar Speed Blitz</h3>
+              <p class="page-desc" style="margin-bottom:14px;">Latih refleks cepat Section 2 (≤20 detik/soal) dengan Combo Streak &amp; pembahasan langsung!</p>
+              <ul style="padding-left:18px; font-size:13.5px; line-height:1.8;">
+                <li><strong>Fokus:</strong> Structure &amp; Written Exp</li>
+                <li><strong>Fitur:</strong> Live Combo &amp; detik/soal</li>
+                <li><strong>Cocok:</strong> Pemanasan sebelum Full Test</li>
+              </ul>
+            </div>
+            <button class="btn btn-coral" id="startBlitzBtn">🔥 Mulai Speed Blitz</button>
+          </div>
+        </div>
+
+        <div class="panel-clean">
+          <div class="card-title">Persiapan Sebelum Masuk Ruang Ujian</div>
+          <div class="grid-3" style="margin-bottom:0;">
+            <div>
+              <strong>🎧 Cek Audio Neural HD</strong>
+              <p class="page-desc">Pastikan earphone/speaker aktif. Klik tombol di bawah untuk menguji kejernihan audio Listening:</p>
+              <button class="btn btn-outline btn-sm" id="testVoiceBtn" style="margin-top:10px;">🔊 Uji Suara Listening</button>
+            </div>
+            <div>
+              <strong>⌨️ Pintasan Keyboard Cepat</strong>
+              <p class="page-desc">Tekan <code>A/B/C/D</code> atau <code>1/2/3/4</code> untuk menjawab, <code>→</code> lanjut, <code>F</code> tandai ragu, dan <code>Spasi</code> putar/jeda audio.</p>
+            </div>
+            <div>
+              <strong>📈 Konversi Skor Resmi</strong>
+              <p class="page-desc">S1 (31–68), S2 (31–68), S3 (31–67). Total Skor = <code>(S1 + S2 + S3) × 10 / 3</code> (rentang 310–677).</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: ACTIVE QUIZ / EXAM RUNNER ==================== -->
+      <section id="view-runner" class="hidden view-enter">
+        <div class="quiz-topbar">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" id="exitRunnerBtn">← Keluar</button>
+            <strong id="runnerTitle" style="font-size:15px;">Latihan Pintar</strong>
+            <span class="pill pill-primary" id="runnerProgressPill">Soal 1 / 20</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span class="combo-pill hidden" id="comboPill">🔥 Combo x0</span>
+            <div class="timer-wrap hidden" id="timerWrap">
+              <svg class="timer-ring-svg" viewBox="0 0 24 24">
+                <circle class="timer-ring-bg" cx="12" cy="12" r="9.5"></circle>
+                <circle class="timer-ring-arc" id="timerRingArc" cx="12" cy="12" r="9.5" stroke-dasharray="59.69" stroke-dashoffset="0"></circle>
+              </svg>
+              <span class="mono" style="font-size:14.5px; font-weight:800;" id="runnerTimer">25:00</span>
+            </div>
+            <button class="btn btn-emerald btn-sm" id="finishSessionBtn">✓ Selesai &amp; Nilai</button>
+          </div>
+        </div>
+
+        <div class="quiz-layout" id="runnerLayout">
+          <!-- Split Passage Pane for Reading -->
+          <div class="passage-box hidden" id="passagePane">
+            <span class="pill pill-emerald" id="passageTopic">Topic</span>
+            <h3 id="passageTitle" style="margin-top:10px;">Passage Title</h3>
+            <div id="passageBody"></div>
+          </div>
+
+          <!-- Question Card -->
+          <div class="question-card" id="questionCard">
+            <div class="q-meta">
+              <div style="display:flex; gap:7px; flex-wrap:wrap;">
+                <span class="pill pill-sky" id="qPartBadge">Part</span>
+                <span class="pill pill-violet" id="qSkillBadge">Skill</span>
+                <span class="pill pill-amber" id="qDiffBadge">Medium</span>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button class="btn btn-outline btn-sm" id="noteToggleBtn" title="Tulis catatan pribadi">📝 Catatan</button>
+                <button class="btn btn-outline btn-sm" id="flagBtn" title="Tandai ragu-ragu (F)">🚩 Ragu</button>
+                <button class="btn btn-outline btn-sm" id="bookmarkBtn" title="Simpan ke Bookmark">☆ Bookmark</button>
+              </div>
+            </div>
+
+            <!-- Listening Audio Studio Panel -->
+            <div class="audio-panel hidden" id="audioPanel">
+              <div class="audio-controls">
+                <button class="btn btn-coral btn-sm" id="playAudioBtn">▶ Putar Audio</button>
+                <button class="btn btn-outline btn-sm" id="stopAudioBtn">⏹ Stop</button>
+                <select id="audioSpeed" style="padding:6px 10px; border-radius:9px; border:1.5px solid var(--border); background:var(--surface); color:var(--text); font-size:13px; font-weight:700;">
+                  <option value="0.85">0.85x</option>
+                  <option value="1.0" selected>1.0x</option>
+                  <option value="1.15">1.15x</option>
+                </select>
+                <button class="btn btn-ghost btn-sm" id="toggleTranscriptBtn">📄 Lihat Transkrip</button>
+                <div class="wave-bars" id="waveBars"><span></span><span></span><span></span><span></span></div>
+                <span style="margin-left:auto; font-size:12px; font-weight:600; color:var(--text-muted);" id="audioStatusText">Siap diputar (Neural HD)</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:10px; margin-top:12px;">
+                <input type="range" id="audioSeekBar" min="0" max="100" value="0" style="flex:1; accent-color:var(--coral); cursor:pointer;" />
+                <span id="audioTimeText" class="mono" style="font-size:12px; color:var(--text-muted); min-width:82px; text-align:right;">0:00 / 0:00</span>
+              </div>
+              <div class="transcript-box hidden" id="transcriptBox"></div>
+            </div>
+
+            <div class="q-text" id="qText">Question text here...</div>
+
+            <div class="options-list" id="optionsList"></div>
+
+            <div class="explanation-box hidden" id="explanationBox"></div>
+
+            <div class="note-box hidden" id="noteBox">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong style="font-size:13px;">📝 Catatan Pribadi (otomatis tersimpan)</strong>
+                <span id="noteSavedStatus" style="font-size:12px; font-weight:700; color:var(--emerald);"></span>
+              </div>
+              <textarea id="noteTextarea" placeholder="Tulis rumus singkat atau pengingat pribadimu untuk soal ini..."></textarea>
+            </div>
+
+            <div class="runner-nav-bar" style="display:flex; justify-content:space-between; align-items:center; margin-top:24px; padding-top:18px; border-top:1px solid var(--border); gap:10px; flex-wrap:wrap;">
+              <button class="btn btn-outline" id="prevQBtn">← Sebelumnya</button>
+              <button class="btn btn-outline btn-sm mobile-map-trigger" id="openMobileMapBtn">📋 Peta Soal</button>
+              <span style="font-size:12px; color:var(--text-muted);" id="shortcutHint">Shortcut: A/B/C/D • Enter/→ Lanjut • F Ragu</span>
+              <button class="btn btn-primary" id="nextQBtn">Berikutnya →</button>
+            </div>
+          </div>
+
+          <!-- Right Navigator Panel -->
+          <aside class="nav-panel" id="navPanel">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:14.5px;">Peta Soal</strong>
+              <span class="pill pill-primary" id="navAnsweredSummary">0/20</span>
+            </div>
+            <div class="nav-grid" id="navGrid"></div>
+            <div style="margin-top:14px; font-size:11.5px; color:var(--text-muted); display:flex; flex-wrap:wrap; gap:8px;">
+              <span>🟦 Dijawab</span>
+              <span>🟩 Benar</span>
+              <span>🟥 Salah</span>
+              <span>🟠 Ragu</span>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: SESSION SUMMARY / SCORE REPORT ==================== -->
+      <section id="view-summary" class="hidden view-enter">
+        <div class="score-hero" id="summaryHero">
+          <div style="font-size:12.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.1em; opacity:0.8;" id="summarySubtitle">Hasil Sesi Latihan</div>
+          <div class="score-big" id="summaryBigScore">613</div>
+          <div id="summaryMessage" style="font-size:15.5px; opacity:0.92; max-width:560px; margin:0 auto;">Luar biasa!</div>
+        </div>
+
+        <div class="stats-grid" id="summaryStatsGrid"></div>
+
+        <div class="panel-clean" style="margin-bottom:20px;">
+          <div class="card-title">
+            <span>Review Jawaban &amp; Pembahasan</span>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="btn btn-outline btn-sm" id="filterReviewAll">Semua</button>
+              <button class="btn btn-danger btn-sm" id="filterReviewWrong">Hanya Salah</button>
+              <button class="btn btn-primary btn-sm" id="backToDashBtn">← Dashboard</button>
+            </div>
+          </div>
+          <div id="summaryReviewList"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: MISTAKES, BOOKMARKS & NOTES ==================== -->
+      <section id="view-mistakes" class="hidden view-enter">
+        <div class="page-header">
+          <div>
+            <div class="eyebrow">📌 Personal Mistake Vault</div>
+            <h1 class="page-title">Bank Salah, Bookmark &amp; Catatan</h1>
+            <p class="page-desc">Semua kesalahan, soal tersimpan, dan catatan pribadimu terkumpul rapi di sini untuk diulang sampai tuntas.</p>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button class="btn btn-coral" id="drillAllMistakesBtn">🎯 Latih Ulang Semua Salah</button>
+            <button class="btn btn-outline" id="drillAllBookmarksBtn">⭐ Latih Bookmark</button>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:8px; margin-bottom:18px; flex-wrap:wrap; align-items:center;">
+          <button class="btn btn-primary btn-sm" id="tabMistakesBtn">❌ Daftar Salah (<span id="tabMistakesCnt">0</span>)</button>
+          <button class="btn btn-outline btn-sm" id="tabBookmarksBtn">⭐ Bookmark (<span id="tabBookmarksCnt">0</span>)</button>
+          <button class="btn btn-outline btn-sm" id="tabNotesBtn">📝 Catatan (<span id="tabNotesCnt">0</span>)</button>
+          <input type="text" id="mistakeSearch" placeholder="🔎 Cari kata kunci / topik / catatan..." style="margin-left:auto; padding:8px 13px; border-radius:10px; border:1.5px solid var(--border); background:var(--surface); color:var(--text); min-width:230px; font-size:13.5px;" />
+        </div>
+
+        <div id="mistakeListContainer"></div>
+      </section>
+
+      <!-- ==================== VIEW: FLASHCARDS (3D SRS DECK) ==================== -->
+      <section id="view-flashcards" class="hidden view-enter">
+        <div class="page-header">
+          <div>
+            <div class="eyebrow">🃏 Spaced Repetition Deck</div>
+            <h1 class="page-title">Flashcard Vocab &amp; Idioms</h1>
+            <p class="page-desc">Hafalkan 165 kosakata Academic Word List, Phrasal Verbs, dan Confusable Words dengan kartu balik 3D.</p>
+          </div>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <select id="fcCategorySelect" style="padding:9px 13px; border-radius:10px; border:1.5px solid var(--border); background:var(--surface); color:var(--text); font-size:13.5px; font-weight:600;">
+              <option value="all">Semua Kategori (165 Kartu)</option>
+              <option value="Academic Word List">Academic Word List (AWL)</option>
+              <option value="Phrasal Verbs">Phrasal Verbs &amp; Idioms</option>
+              <option value="Confusable Words">Confusable Academic Words</option>
+              <option value="unmastered">Hanya Belum Hafal</option>
+            </select>
+            <span class="pill pill-emerald" id="fcMasteredPill">✅ Hafal: 0 / 165</span>
+          </div>
+        </div>
+
+        <div class="prog-row" style="max-width:680px; margin:0 auto 20px;">
+          <div class="prog-head">
+            <span id="fcProgressLabel">Kartu 1 / 165</span>
+            <span id="fcMasteryPct" style="color:var(--emerald);">0% dikuasai</span>
+          </div>
+          <div class="prog-track">
+            <div class="prog-fill emerald" id="fcProgressBar" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div class="fc-stage">
+          <div class="fc-card" id="fcCard">
+            <div class="fc-face fc-front">
+              <span class="pill pill-violet" id="fcCatBadge">Academic Word List</span>
+              <div class="fc-term" id="fcTerm">ubiquitous</div>
+              <button class="btn btn-outline btn-sm" id="fcSpeakBtn" style="margin-top:8px;">🔊 Dengarkan Pengucapan</button>
+              <div class="fc-hint">Klik kartu atau tekan <code>Spasi</code> untuk membalik</div>
+            </div>
+            <div class="fc-face fc-back">
+              <span class="pill pill-emerald" id="fcSynBadge">Sinonim: found everywhere</span>
+              <div style="font-size:21px; font-weight:800; margin:14px 0 10px; color:var(--text);" id="fcIndo">berada di mana-mana</div>
+              <div style="font-size:14.5px; color:var(--text-2); background:var(--surface-2); padding:13px 16px; border-radius:11px; border:1px solid var(--border); max-width:560px; line-height:1.65;" id="fcExample">
+                "Smartphones have become ubiquitous in modern consular operations."
+              </div>
+              <div class="fc-hint">Shortcut: <code>1</code> Ulangi • <code>2</code> Lumayan • <code>3</code> Hafal</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fc-actions">
+          <button class="btn btn-danger" id="fcRateAgain">😓 Ulangi Lagi (1)</button>
+          <button class="btn btn-outline" id="fcRateGood">🤔 Lumayan (2)</button>
+          <button class="btn btn-emerald" id="fcRateMaster">✅ Sudah Hafal (3)</button>
+          <button class="btn btn-ghost" id="fcShuffleBtn">🔀 Acak</button>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: GUIDE & COMPLETE MATERI ==================== -->
+      <section id="view-guide" class="hidden view-enter">
+        <div class="page-header">
+          <div>
+            <div class="eyebrow">📘 Complete EPT Curriculum</div>
+            <h1 class="page-title">Materi Lengkap &amp; Anti-Ribet</h1>
+            <p class="page-desc">Semua 40 topik lintas 3.020 soal dirangkum dengan bahasa sehari-hari, perbandingan Salah vs Benar, dan tombol langsung latihan.</p>
+          </div>
+        </div>
+
+        <div class="guide-tabs" id="guideTabs">
+          <button class="guide-tab-btn active" data-gtab="zero">🌱 Mulai Dari Nol</button>
+          <button class="guide-tab-btn" data-gtab="structure">🧩 Structure (17)</button>
+          <button class="guide-tab-btn" data-gtab="written">✏️ Written Exp (9)</button>
+          <button class="guide-tab-btn" data-gtab="listening">🎧 Listening (6)</button>
+          <button class="guide-tab-btn" data-gtab="reading">📖 Reading (5)</button>
+          <button class="guide-tab-btn" data-gtab="vocab">📚 Vocab (3)</button>
+          <button class="guide-tab-btn" data-gtab="plan">📊 V2/V3 &amp; Jadwal</button>
+        </div>
+
+        <div style="margin-bottom:18px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <input type="text" id="guideSearchInput" placeholder="🔎 Cari materi apa saja (misal: Inversion, Gerund, Despite, Pronoun, Inference)..." style="flex:1; min-width:240px; padding:11px 15px; border-radius:12px; border:1.5px solid var(--border); background:var(--surface); color:var(--text); font-size:14px;" />
+          <span class="pill pill-emerald">✅ 100% Cakupan: 40 Materi untuk 3.020 Soal</span>
+        </div>
+        <div id="guideSearchResults" class="hidden"></div>
+
+        <!-- TAB 0: MULAI DARI NOL -->
+        <div class="guide-pane" id="gtab-zero">
+          <div class="rule-card" style="border-left:5px solid var(--emerald);">
+            <div class="rule-head">
+              <h4>👋 Langkah 0: Kenali 4 Jenis Kata Paling Penting</h4>
+            </div>
+            <p class="rule-simple">Sebelum menghafal rumus EPT, cukup kenali <strong>4 bahan dasar kalimat</strong> ini dengan bahasa sehari-hari:</p>
+            <div class="grid-2" style="margin-bottom:0;">
+              <div class="step-item">
+                <strong>1. NOUN (Kata Benda) = "Siapa / Apa"</strong>
+                <p style="margin-top:4px; color:var(--text-muted);">Contoh: <em>cat</em> (kucing), <em>report</em> (laporan), <em>student</em> (siswa), <em>growth</em> (pertumbuhan).</p>
+              </div>
+              <div class="step-item">
+                <strong>2. VERB (Kata Kerja) = "Ngapain / Sedang Apa"</strong>
+                <p style="margin-top:4px; color:var(--text-muted);">Contoh: <em>eats</em> (makan), <em>is</em> (adalah), <em>indicates</em> (menunjukkan).</p>
+              </div>
+              <div class="step-item">
+                <strong>3. ADJECTIVE (Kata Sifat) = "Seperti Apa Bendanya?"</strong>
+                <p style="margin-top:4px; color:var(--text-muted);">Menempel di depan benda: <em><strong>big</strong> cat</em>, <em><strong>rapid</strong> growth</em>.</p>
+              </div>
+              <div class="step-item">
+                <strong>4. ADVERB (Kata Keterangan) = "Bagaimana Caranya?"</strong>
+                <p style="margin-top:4px; color:var(--text-muted);">Biasanya berakhiran <strong>-ly</strong>: <em>runs <strong>quickly</strong></em>, <em><strong>extremely</strong> hot</em>.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="rule-card">
+            <div class="rule-head"><h4>🔍 Langkah 1: Pelaku Tunggal (+s) vs Jamak (tanpa -s)</h4></div>
+            <p class="rule-simple">Kalau pelakunya <strong>1 (tunggal)</strong> → kata kerjanya ditambah <strong>-s</strong> (<em>The cat <strong>eats</strong></em> / <em>is</em>). Kalau <strong>banyak (jamak)</strong> → tanpa <strong>-s</strong> (<em>The cats <strong>eat</strong></em> / <em>are</em>).</p>
+            <div class="rule-formula" style="background:var(--surface-2); border-left-color:var(--coral);">
+              🧪 <strong>Tes Paham Mini:</strong> <em>"The student _____ English every day."</em> (Siswa itu belajar bahasa Inggris tiap hari.)
+              <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;" class="mini-quiz" data-ans="A" data-exp="Benar! 'The student' cuma 1 orang (tunggal), jadi kata kerjanya ditambah -s menjadi 'studies'!">
+                <button class="btn btn-outline btn-sm mq-btn" data-choice="A">A. studies</button>
+                <button class="btn btn-outline btn-sm mq-btn" data-choice="B">B. study</button>
+              </div>
+              <div class="mq-result" style="margin-top:8px; font-size:13.5px;"></div>
+            </div>
+          </div>
+
+          <div class="rule-card">
+            <div class="rule-head"><h4>🕵️ Langkah 2: Trik Coret Keterangan Tambahan (of / about / in)</h4></div>
+            <p class="rule-simple">Contoh: <em>"<strong>The box</strong> <span style="text-decoration:line-through; color:var(--text-muted);">(of twenty heavy books)</span> <strong>is</strong> on the table."</em> — Yang ada di meja adalah <strong>1 KOTAK</strong>, jadi pakai <strong>is</strong>!</p>
+            <div class="rule-formula" style="background:var(--surface-2); border-left-color:var(--coral);">
+              🧪 <strong>Tes Paham Mini:</strong> <em>"The report (about five big cities) _____ very clear."</em>
+              <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;" class="mini-quiz" data-ans="A" data-exp="Tepat sekali! Abaikan '(about five big cities)'. Subjek intinya 'The report' (tunggal) → 'is'!">
+                <button class="btn btn-outline btn-sm mq-btn" data-choice="A">A. is</button>
+                <button class="btn btn-outline btn-sm mq-btn" data-choice="B">B. are</button>
+              </div>
+              <div class="mq-result" style="margin-top:8px; font-size:13.5px;"></div>
+            </div>
+          </div>
+
+          <div class="rule-card">
+            <div class="rule-head"><h4>⚡ Langkah 3: Beda "Despite" vs "Although" (Cek Ada Aksi atau Tidak!)</h4></div>
+            <p class="rule-simple">• <strong>Despite</strong> + <strong>Benda saja</strong>: <em>"<strong>Despite</strong> the rain..."</em><br>• <strong>Although</strong> + <strong>Pelaku + Aksi</strong>: <em>"<strong>Although</strong> it <u>rained</u>..."</em></p>
+            <div class="rule-formula" style="background:var(--surface-2); border-left-color:var(--coral);">
+              🧪 <strong>Tes Paham Mini:</strong> <em>"_____ the heavy traffic, she arrived on time."</em>
+              <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;" class="mini-quiz" data-ans="A" data-exp="Mantap! 'the heavy traffic' cuma benda (tidak ada kata kerja), jadi pakai 'Despite'!">
+                <button class="btn btn-outline btn-sm mq-btn" data-choice="A">A. Despite</button>
+                <button class="btn btn-outline btn-sm mq-btn" data-choice="B">B. Although</button>
+              </div>
+              <div class="mq-result" style="margin-top:8px; font-size:13.5px;"></div>
+            </div>
+          </div>
+
+          <div class="rule-card" style="text-align:center; background:var(--primary-soft); border-color:var(--primary);">
+            <h4 style="margin-bottom:6px;">🎉 Siap Langsung Praktik Pelan-Pelan?</h4>
+            <p class="rule-simple" style="margin-bottom:14px;">Mulai dari 10 soal level Easy dengan pembahasan detail Bahasa Indonesia!</p>
+            <button class="btn btn-primary" id="startBeginnerEasyBtn">🚀 Mulai 10 Soal Level Easy</button>
+          </div>
+        </div>
+
+        <!-- TAB 1–5: DYNAMIC COMPLETE MATERI PANES (40 LESSONS) -->
+        <div class="guide-pane hidden" id="gtab-structure"></div>
+        <div class="guide-pane hidden" id="gtab-written"></div>
+        <div class="guide-pane hidden" id="gtab-listening"></div>
+        <div class="guide-pane hidden" id="gtab-reading"></div>
+        <div class="guide-pane hidden" id="gtab-vocab"></div>
+
+        <!-- TAB 6: V2/V3 CHEAT TABLE & 30-DAY PLAN -->
+        <div class="guide-pane hidden" id="gtab-plan">
+          <div class="rule-card" style="border-left:5px solid var(--coral); margin-bottom:18px;">
+            <div class="rule-head">
+              <h4>🚀 Tabel Wajib Hafal: V2 vs V3 Tak Beraturan (Target 650+)</h4>
+              <button class="btn btn-coral btn-sm" id="guideBoosterDrillBtn">🚀 Latih 25 Soal Paket Target 650+</button>
+            </div>
+            <p class="rule-simple">Setelah <code>has / have / had / is / are / was / were</code>, WAJIB pakai kolom <strong>V3</strong> (JANGAN kolom V2!).</p>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>V1 (Dasar)</th><th>❌ V2 (Salah setelah has/was)</th><th>✅ V3 (Benar setelah has/was)</th><th>Arti</th></tr></thead>
+                <tbody>
+                  <tr><td>begin</td><td style="color:var(--rose);">began</td><td style="color:var(--emerald); font-weight:700;">begun</td><td>mulai</td></tr>
+                  <tr><td>tear</td><td style="color:var(--rose);">tore</td><td style="color:var(--emerald); font-weight:700;">torn</td><td>merobek</td></tr>
+                  <tr><td>write</td><td style="color:var(--rose);">wrote</td><td style="color:var(--emerald); font-weight:700;">written</td><td>menulis</td></tr>
+                  <tr><td>speak</td><td style="color:var(--rose);">spoke</td><td style="color:var(--emerald); font-weight:700;">spoken</td><td>berbicara</td></tr>
+                  <tr><td>choose</td><td style="color:var(--rose);">chose</td><td style="color:var(--emerald); font-weight:700;">chosen</td><td>memilih</td></tr>
+                  <tr><td>steal</td><td style="color:var(--rose);">stole</td><td style="color:var(--emerald); font-weight:700;">stolen</td><td>mencuri</td></tr>
+                  <tr><td>shake</td><td style="color:var(--rose);">shook</td><td style="color:var(--emerald); font-weight:700;">shaken</td><td>mengguncang</td></tr>
+                  <tr><td>fly</td><td style="color:var(--rose);">flew</td><td style="color:var(--emerald); font-weight:700;">flown</td><td>terbang</td></tr>
+                  <tr><td>forbid</td><td style="color:var(--rose);">forbade</td><td style="color:var(--emerald); font-weight:700;">forbidden</td><td>melarang</td></tr>
+                  <tr><td>sink / shrink</td><td style="color:var(--rose);">sank / shrank</td><td style="color:var(--emerald); font-weight:700;">sunk / shrunk</td><td>tenggelam / menyusut</td></tr>
+                  <tr><td>rise / fall</td><td style="color:var(--rose);">rose / fell</td><td style="color:var(--emerald); font-weight:700;">risen / fallen</td><td>naik / jatuh</td></tr>
+                  <tr><td>see / go / do</td><td style="color:var(--rose);">saw / went / did</td><td style="color:var(--emerald); font-weight:700;">seen / gone / done</td><td>melihat / pergi / melakukan</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="rule-card">
+              <div class="rule-head"><h4>📊 Acuan Skor EPT / TOEFL ITP</h4></div>
+              <table>
+                <thead><tr><th>Skor</th><th>CEFR</th><th>Keterangan</th></tr></thead>
+                <tbody>
+                  <tr><td><strong>627–677</strong></td><td>C1</td><td>Sangat Unggul (Diplomat / Top Scholarship)</td></tr>
+                  <tr><td><strong>543–626</strong></td><td>B2</td><td>Aman untuk CPNS Kemlu, LPDP &amp; BUMN</td></tr>
+                  <tr><td><strong>460–542</strong></td><td>B1</td><td>Memenuhi syarat umum CPNS &amp; kelulusan</td></tr>
+                  <tr><td><strong>310–459</strong></td><td>A2</td><td>Fokus perkuat fondasi Structure dulu</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="rule-card">
+              <div class="rule-head"><h4>🗓️ Jadwal Latihan 30 Hari</h4></div>
+              <ul style="padding-left:18px; font-size:14px; line-height:1.9;">
+                <li><strong>Minggu 1:</strong> Baca Materi Structure &amp; Written Exp + 30 soal/hari + review semua soal salah.</li>
+                <li><strong>Minggu 2:</strong> 1× <strong>Speed Blitz</strong> (5 menit) + 15 kartu <strong>Flashcard Vocab</strong> tiap hari.</li>
+                <li><strong>Minggu 3:</strong> 20 soal Listening (tanpa transkrip dulu!) + 2 teks Reading/hari.</li>
+                <li><strong>Minggu 4:</strong> 2× <strong>Full Simulation (140 soal)</strong>/minggu + pantau grafik tren skor di Dashboard!</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- GitHub Gist Cloud Sync Modal -->
+  <div class="modal-backdrop hidden" id="syncModal">
+    <div class="modal-card" style="max-width:560px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
+        <span class="pill pill-primary" id="syncStatusPill">☁️ Belum Terhubung</span>
+        <button class="btn btn-outline btn-sm" id="closeSyncModalBtn">✕ Tutup</button>
+      </div>
+      <h3 style="font-size:20px; font-weight:800; margin-bottom:6px;">Sinkronisasi Antar-Device (GitHub Gist)</h3>
+      <p class="page-desc" style="margin-bottom:16px;">Simpan riwayat skor, soal salah, bookmark, catatan, &amp; flashcard secara privat di akun GitHub-mu sendiri agar otomatis sinkron antara Laptop &amp; HP!</p>
+
+      <div class="field" style="margin-bottom:12px;">
+        <label for="syncTokenInput">GitHub Personal Access Token (Hanya izin <code>gist</code>)</label>
+        <input type="password" id="syncTokenInput" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" autocomplete="off" />
+      </div>
+      <div class="field" style="margin-bottom:14px;">
+        <label for="syncGistIdInput">Gist ID (Opsional — kosongkan agar otomatis dibuat / ditemukan!)</label>
+        <input type="text" id="syncGistIdInput" placeholder="Otomatis terisi saat terhubung..." autocomplete="off" />
+      </div>
+
+      <div id="syncInfoBox" style="font-size:13px; color:var(--text-muted); background:var(--surface-2); padding:11px 14px; border-radius:10px; margin-bottom:16px; line-height:1.6;">
+        <strong>Cara mendapatkan Token (1 menit):</strong><br>
+        1. Buka <strong>github.com/settings/tokens/new</strong><br>
+        2. Isi Note: <code>EPT Master Sync</code> → centang <strong>HANYA kotak <code>gist</code></strong> → klik <em>Generate token</em>.<br>
+        3. Tempel token di atas lalu klik <strong>Hubungkan &amp; Sinkron</strong>. Gunakan token yang sama di HP &amp; Laptop — Gist akan terdeteksi otomatis!
+      </div>
+
+      <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:space-between; align-items:center;">
+        <button class="btn btn-danger btn-sm hidden" id="syncDisconnectBtn">Putuskan Sync</button>
+        <div style="display:flex; gap:8px; margin-left:auto; flex-wrap:wrap;">
+          <button class="btn btn-primary" id="syncNowBtn">🔄 Hubungkan &amp; Sinkron Sekarang</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Slide-Up Question Map Bottom Sheet -->
+  <div class="sheet-backdrop hidden" id="mobileNavSheet">
+    <div class="sheet-card">
+      <div class="sheet-handle"></div>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong style="font-size:15.5px;">📋 Peta Soal Sesi Ini</strong>
+        <button class="btn btn-outline btn-sm" id="closeMobileMapBtn">✕ Tutup</button>
+      </div>
+      <div class="nav-grid" id="mobileNavGrid"></div>
+      <div style="margin-top:14px; font-size:12px; color:var(--text-muted); display:flex; flex-wrap:wrap; gap:10px;">
+        <span>🟦 Dijawab</span><span>🟩 Benar</span><span>🟥 Salah</span><span>🟠 Ragu</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Instant Materi Modal -->
+  <div class="modal-backdrop hidden" id="lessonModal">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
+        <span class="pill pill-primary" id="lmSectionPill">Materi Topik</span>
+        <button class="btn btn-outline btn-sm" id="closeLessonModalBtn">✕ Tutup</button>
+      </div>
+      <div id="lessonModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Live Toast Feedback Stack -->
+  <div class="toast-stack" id="toastStack"></div>
+
+  <!-- Question Bank & Curriculum Data Modules -->
+  <script src="data/meta.js"></script>
+  <script src="data/listening.js"></script>
+  <script src="data/structure.js"></script>
+  <script src="data/written.js"></script>
+  <script src="data/reading.js"></script>
+  <script src="data/vocab.js"></script>
+  <script src="data/flashcards.js"></script>
+  <script src="data/lessons.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,2496 @@
+/* ==========================================================================
+   EPT Master 3000 — Application Engine
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  const STORAGE_KEY = "ept_master_3000_state_v1";
+  const BACKUP_KEY = "ept_master_3000_backup_v1";
+  const GIST_CFG_KEY = "ept_master_3000_gist_cfg_v1";
+  const GIST_FILENAME = "ept-master-sync.json";
+
+  // --------------------------------------------------------------------------
+  // 1. Load Banks
+  // --------------------------------------------------------------------------
+  const BANK = {
+    listening: window.EPT_LISTENING || [],
+    structure: window.EPT_STRUCTURE || [],
+    written: window.EPT_WRITTEN || [],
+    reading: (window.EPT_READING && window.EPT_READING.questions) || [],
+    vocab: window.EPT_VOCAB || [],
+  };
+  const PASSAGES = (window.EPT_READING && window.EPT_READING.passages) || {};
+  const ALL_QUESTIONS = [
+    ...BANK.listening,
+    ...BANK.structure,
+    ...BANK.written,
+    ...BANK.reading,
+    ...BANK.vocab,
+  ];
+  const Q_BY_ID = Object.fromEntries(ALL_QUESTIONS.map((q) => [q.id, q]));
+  const FLASHCARDS = window.EPT_FLASHCARDS || [];
+  const LESSONS = window.EPT_LESSONS || [];
+
+  function findLesson(section, skill) {
+    return (
+      LESSONS.find((l) => l.section === section && l.skills.includes(skill)) ||
+      LESSONS.find((l) => l.section === section) ||
+      null
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // 2. Persistent User State
+  // --------------------------------------------------------------------------
+  function defaultState() {
+    return {
+      theme: "light",
+      history: {},
+      mistakes: [],
+      bookmarks: [],
+      notes: {}, // qid -> personal study note string
+      flashcards: {}, // fcId -> "again" | "good" | "mastered"
+      goals: { targetScore: 550, dailyTarget: 30, examDate: "" },
+      dailyLog: {}, // YYYY-MM-DD -> count solved today
+      exams: [],
+      streak: { count: 1, lastDate: todayKey() },
+    };
+  }
+
+  function todayKey() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function loadState() {
+    for (const key of [STORAGE_KEY, BACKUP_KEY]) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          return Object.assign(defaultState(), parsed);
+        }
+      } catch {}
+    }
+    return defaultState();
+  }
+
+  let state = loadState();
+
+  function updateStreak() {
+    const today = todayKey();
+    if (!state.streak || !state.streak.lastDate) {
+      state.streak = { count: 1, lastDate: today };
+      return;
+    }
+    if (state.streak.lastDate === today) return;
+    const prev = new Date(state.streak.lastDate + "T00:00:00");
+    const curr = new Date(today + "T00:00:00");
+    const diffDays = Math.round((curr - prev) / 86400000);
+    if (diffDays === 1) {
+      state.streak.count = (state.streak.count || 0) + 1;
+    } else if (diffDays > 1) {
+      state.streak.count = 1;
+    }
+    state.streak.lastDate = today;
+  }
+
+  let autoSyncTimer = null;
+
+  function saveState(skipCloudPush = false) {
+    updateStreak();
+    try {
+      const serialized = JSON.stringify(state);
+      localStorage.setItem(STORAGE_KEY, serialized);
+      localStorage.setItem(BACKUP_KEY, serialized);
+    } catch (e) {
+      console.warn("Could not save state:", e);
+    }
+    if (!skipCloudPush) scheduleAutoSync();
+  }
+
+  // --------------------------------------------------------------------------
+  // 2B. Smart 2-Way GitHub Gist Cloud Sync (Private Secret Gist)
+  // --------------------------------------------------------------------------
+  function loadGistCfg() {
+    try {
+      return JSON.parse(localStorage.getItem(GIST_CFG_KEY) || "null") || { token: "", gistId: "", lastSyncAt: "" };
+    } catch {
+      return { token: "", gistId: "", lastSyncAt: "" };
+    }
+  }
+
+  function saveGistCfg(cfg) {
+    try {
+      localStorage.setItem(GIST_CFG_KEY, JSON.stringify(cfg));
+    } catch {}
+    updateSyncIndicators();
+  }
+
+  function mergeStates(local, remote) {
+    if (!remote || typeof remote !== "object") return local;
+    const merged = defaultState();
+    merged.theme = local.theme || remote.theme || "light";
+
+    // Merge history (keep latest attempt per question)
+    merged.history = Object.assign({}, remote.history || {});
+    for (const [qid, lRec] of Object.entries(local.history || {})) {
+      const rRec = merged.history[qid];
+      if (!rRec || (lRec.lastAt || 0) >= (rRec.lastAt || 0)) {
+        merged.history[qid] = {
+          correct: lRec.correct,
+          attempts: Math.max(lRec.attempts || 1, (rRec && rRec.attempts) || 0),
+          lastAt: Math.max(lRec.lastAt || 0, (rRec && rRec.lastAt) || 0),
+        };
+      }
+    }
+
+    // Merge bookmarks & mistakes
+    merged.bookmarks = Array.from(new Set([...(local.bookmarks || []), ...(remote.bookmarks || [])]));
+    const rawMistakes = Array.from(new Set([...(local.mistakes || []), ...(remote.mistakes || [])]));
+    merged.mistakes = rawMistakes.filter((id) => !(merged.history[id] && merged.history[id].correct));
+
+    // Merge personal notes
+    merged.notes = Object.assign({}, remote.notes || {}, local.notes || {});
+
+    // Merge flashcards (prefer highest mastery)
+    const rank = { again: 1, good: 2, mastered: 3 };
+    merged.flashcards = Object.assign({}, remote.flashcards || {});
+    for (const [fcId, val] of Object.entries(local.flashcards || {})) {
+      if ((rank[val] || 0) >= (rank[merged.flashcards[fcId]] || 0)) {
+        merged.flashcards[fcId] = val;
+      }
+    }
+
+    // Merge exams (deduplicate by date+mode+total)
+    const seenEx = new Set();
+    const allEx = [...(local.exams || []), ...(remote.exams || [])];
+    merged.exams = [];
+    for (const ex of allEx) {
+      const sig = `${ex.date}|${ex.mode}|${ex.total}`;
+      if (seenEx.has(sig)) continue;
+      seenEx.add(sig);
+      merged.exams.push(ex);
+    }
+
+    // Merge dailyLog (take max per date)
+    merged.dailyLog = Object.assign({}, remote.dailyLog || {});
+    for (const [d, cnt] of Object.entries(local.dailyLog || {})) {
+      merged.dailyLog[d] = Math.max(cnt || 0, merged.dailyLog[d] || 0);
+    }
+
+    // Merge goals & streak
+    merged.goals = Object.assign({}, remote.goals || {}, local.goals || {});
+    const ls = local.streak || { count: 1, lastDate: todayKey() };
+    const rs = remote.streak || { count: 1, lastDate: todayKey() };
+    merged.streak = (ls.lastDate || "") >= (rs.lastDate || "")
+      ? { count: Math.max(ls.count || 1, rs.count || 1), lastDate: ls.lastDate }
+      : { count: Math.max(ls.count || 1, rs.count || 1), lastDate: rs.lastDate };
+
+    return merged;
+  }
+
+  function updateSyncIndicators(syncing = false) {
+    const cfg = loadGistCfg();
+    const openBtn = document.getElementById("openSyncBtn");
+    const statusPill = document.getElementById("syncStatusPill");
+    const discBtn = document.getElementById("syncDisconnectBtn");
+    const connected = !!(cfg.token && cfg.gistId);
+
+    if (openBtn) {
+      openBtn.textContent = syncing ? "🔄 Syncing..." : connected ? "☁️ Synced ✓" : "☁️ Cloud Sync";
+      openBtn.classList.toggle("btn-emerald", connected && !syncing);
+      openBtn.classList.toggle("btn-primary", !connected || syncing);
+    }
+    if (statusPill) {
+      statusPill.textContent = syncing
+        ? "🔄 Menyinkronkan..."
+        : connected
+        ? `✅ Terhubung (${cfg.lastSyncAt || "Baru saja"})`
+        : "☁️ Belum Terhubung";
+      statusPill.className = `pill ${connected ? "pill-emerald" : "pill-primary"}`;
+    }
+    if (discBtn) discBtn.classList.toggle("hidden", !connected);
+  }
+
+  function scheduleAutoSync() {
+    const cfg = loadGistCfg();
+    if (!cfg.token || !cfg.gistId) return;
+    clearTimeout(autoSyncTimer);
+    autoSyncTimer = setTimeout(() => {
+      syncWithGist({ silent: true });
+    }, 3000);
+  }
+
+  async function syncWithGist({ silent = false, tokenOverride = "", gistIdOverride = "" } = {}) {
+    const cfg = loadGistCfg();
+    const token = (tokenOverride || cfg.token || "").trim();
+    let gistId = (gistIdOverride || cfg.gistId || "").trim();
+    if (!token) {
+      if (!silent) showToast("Masukkan GitHub Token terlebih dahulu!", "coral");
+      return false;
+    }
+
+    const headers = {
+      Authorization: `token ${token}`,
+      Accept: "application/vnd.github+json",
+      "Content-Type": "application/json",
+    };
+
+    updateSyncIndicators(true);
+    try {
+      // 1. If no Gist ID yet, auto-discover existing private ept-master-sync.json Gist!
+      if (!gistId) {
+        const listRes = await fetch("https://api.github.com/gists?per_page=50", { headers });
+        if (!listRes.ok) throw new Error(`GitHub Auth gagal (${listRes.status}). Pastikan token memiliki izin 'gist'.`);
+        const gists = await listRes.json();
+        const found = gists.find((g) => g.files && g.files[GIST_FILENAME]);
+        if (found) gistId = found.id;
+      }
+
+      // 2. If Gist exists, fetch remote state & 2-way merge!
+      if (gistId) {
+        const getRes = await fetch(`https://api.github.com/gists/${gistId}`, { headers });
+        if (!getRes.ok) throw new Error(`Gist tidak ditemukan (${getRes.status}). Periksa Gist ID.`);
+        const gistData = await getRes.json();
+        const fileObj = gistData.files && gistData.files[GIST_FILENAME];
+        if (fileObj && fileObj.content) {
+          try {
+            const remoteState = JSON.parse(fileObj.content);
+            state = mergeStates(state, remoteState);
+            saveState(true);
+          } catch {}
+        }
+        // Push merged state back to Gist
+        const patchRes = await fetch(`https://api.github.com/gists/${gistId}`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({
+            description: "EPT Master 3000 — Private Cloud Sync",
+            files: { [GIST_FILENAME]: { content: JSON.stringify(state) } },
+          }),
+        });
+        if (!patchRes.ok) throw new Error(`Gagal menyimpan ke Gist (${patchRes.status}).`);
+      } else {
+        // 3. Create brand-new Private Secret Gist
+        const createRes = await fetch("https://api.github.com/gists", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            description: "EPT Master 3000 — Private Cloud Sync",
+            public: false,
+            files: { [GIST_FILENAME]: { content: JSON.stringify(state) } },
+          }),
+        });
+        if (!createRes.ok) throw new Error(`Gagal membuat Gist baru (${createRes.status}).`);
+        const created = await createRes.json();
+        gistId = created.id;
+      }
+
+      const nowStr = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+      saveGistCfg({ token, gistId, lastSyncAt: nowStr });
+
+      const gidInput = document.getElementById("syncGistIdInput");
+      if (gidInput) gidInput.value = gistId;
+
+      if (!document.getElementById("view-dashboard").classList.contains("hidden")) {
+        renderDashboard();
+      }
+      if (!silent) showToast("☁️ Sinkronisasi GitHub Gist berhasil!");
+      return true;
+    } catch (err) {
+      updateSyncIndicators(false);
+      if (!silent) showToast(`❌ ${err.message || "Gagal sinkronisasi"}`, "coral");
+      return false;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. TOEFL ITP / EPT Scaled Score Conversion (310 - 677)
+  // --------------------------------------------------------------------------
+  function scaleSection(correctCount, totalCount, maxScale) {
+    if (!totalCount) return 31;
+    const ratio = Math.max(0, Math.min(1, correctCount / totalCount));
+    // Realistic TOEFL ITP curve (non-linear slight boost in middle, 31..68 or 31..67)
+    const curved = Math.pow(ratio, 0.92);
+    return Math.round(31 + curved * (maxScale - 31));
+  }
+
+  function computeTotalEPT(s1, s2, s3) {
+    return Math.round(((s1 + s2 + s3) * 10) / 3);
+  }
+
+  function scoreBandLabel(score) {
+    if (score >= 627) return "C1 Advanced — Sangat Unggul";
+    if (score >= 543) return "B2 Upper-Intermediate — Siap CPNS/Beasiswa";
+    if (score >= 460) return "B1 Intermediate — Cukup Baik";
+    return "A2 Elementary — Terus Berlatih!";
+  }
+
+  // --------------------------------------------------------------------------
+  // 4. Studio Neural HD MP3 Audio Engine (+ Web Speech Fallback)
+  // --------------------------------------------------------------------------
+  function fmtTime(sec) {
+    if (!isFinite(sec) || sec < 0) return "0:00";
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  const audioEngine = {
+    el: new Audio(),
+    playing: false,
+    queueIdx: 0,
+    lines: [],
+    voices: [],
+    init() {
+      this.el.preload = "auto";
+      this.el.addEventListener("timeupdate", () => {
+        const bar = document.getElementById("audioSeekBar");
+        const timeEl = document.getElementById("audioTimeText");
+        if (this.el.duration && isFinite(this.el.duration)) {
+          if (bar) bar.value = Math.round((this.el.currentTime / this.el.duration) * 100);
+          if (timeEl) timeEl.textContent = `${fmtTime(this.el.currentTime)} / ${fmtTime(this.el.duration)}`;
+        }
+      });
+      this.el.addEventListener("loadedmetadata", () => {
+        const timeEl = document.getElementById("audioTimeText");
+        if (timeEl && isFinite(this.el.duration)) {
+          timeEl.textContent = `0:00 / ${fmtTime(this.el.duration)}`;
+        }
+      });
+      this.el.addEventListener("ended", () => {
+        this.playing = false;
+        const wave = document.getElementById("waveBars");
+        const status = document.getElementById("audioStatusText");
+        const btn = document.getElementById("playAudioBtn");
+        if (wave) wave.classList.remove("playing");
+        if (status) status.textContent = "Audio selesai ✓";
+        if (btn) btn.textContent = "↻ Putar Ulang";
+      });
+      if ("speechSynthesis" in window) {
+        const load = () => { this.voices = window.speechSynthesis.getVoices() || []; };
+        load();
+        window.speechSynthesis.onvoiceschanged = load;
+      }
+    },
+    preload(audioFile) {
+      this.stop();
+      const bar = document.getElementById("audioSeekBar");
+      const timeEl = document.getElementById("audioTimeText");
+      const btn = document.getElementById("playAudioBtn");
+      const status = document.getElementById("audioStatusText");
+      if (bar) bar.value = 0;
+      if (timeEl) timeEl.textContent = "0:00 / 0:00";
+      if (btn) btn.textContent = "▶ Putar Audio";
+      if (audioFile) {
+        this.el.src = audioFile;
+        this.el.load();
+        if (status) status.textContent = "Siap diputar (Neural HD)";
+      } else {
+        this.el.removeAttribute("src");
+        if (status) status.textContent = "Siap diputar";
+      }
+    },
+    setRate(rate) {
+      const r = parseFloat(rate) || 1.0;
+      this.el.playbackRate = r;
+    },
+    seek(percent) {
+      if (this.el.duration && isFinite(this.el.duration)) {
+        this.el.currentTime = (percent / 100) * this.el.duration;
+      }
+    },
+    stop() {
+      this.playing = false;
+      this.lines = [];
+      this.queueIdx = 0;
+      try {
+        this.el.pause();
+        this.el.currentTime = 0;
+      } catch {}
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      const wave = document.getElementById("waveBars");
+      const status = document.getElementById("audioStatusText");
+      const btn = document.getElementById("playAudioBtn");
+      const bar = document.getElementById("audioSeekBar");
+      if (wave) wave.classList.remove("playing");
+      if (status) status.textContent = "Siap diputar (Neural HD)";
+      if (btn) btn.textContent = "▶ Putar Audio";
+      if (bar) bar.value = 0;
+    },
+    playItem(q, rate = 1.0) {
+      const r = parseFloat(rate) || 1.0;
+      if (q && q.audioFile) {
+        // Toggle pause/resume if same file is currently playing
+        if (this.playing && !this.el.paused) {
+          this.el.pause();
+          this.playing = false;
+          const wave = document.getElementById("waveBars");
+          const btn = document.getElementById("playAudioBtn");
+          const status = document.getElementById("audioStatusText");
+          if (wave) wave.classList.remove("playing");
+          if (btn) btn.textContent = "▶ Lanjutkan";
+          if (status) status.textContent = "Dijeda";
+          return;
+        }
+        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+        if (!this.el.src || !this.el.src.endsWith(q.audioFile)) {
+          this.el.src = q.audioFile;
+        }
+        this.el.playbackRate = r;
+        this.playing = true;
+        const wave = document.getElementById("waveBars");
+        const btn = document.getElementById("playAudioBtn");
+        const status = document.getElementById("audioStatusText");
+        if (wave) wave.classList.add("playing");
+        if (btn) btn.textContent = "⏸ Jeda";
+        if (status) status.textContent = "Memutar Audio Neural HD...";
+        this.el.play().catch(() => {
+          // Automatic fallback to speechSynthesis only if MP3 fails to load
+          this.playFallback(q.audio, r);
+        });
+        return;
+      }
+      this.playFallback(q ? q.audio : [], r);
+    },
+    pickVoice(speaker) {
+      const enVoices = this.voices.filter((v) => /^en/i.test(v.lang));
+      if (!enVoices.length) return null;
+      const sp = (speaker || "").toLowerCase();
+      if (sp.includes("woman") || sp.includes("female")) {
+        return enVoices.find((v) => /aria|jenny|ava|emma|sonia|zira|samantha|female/i.test(v.name)) || enVoices[0];
+      }
+      return enVoices.find((v) => /andrew|brian|guy|ryan|david|mark|male/i.test(v.name)) || enVoices[Math.min(1, enVoices.length - 1)];
+    },
+    playFallback(lines, rate = 1.0) {
+      if (!("speechSynthesis" in window)) {
+        alert("Audio tidak tersedia di browser ini. Anda tetap dapat membaca Transkrip.");
+        return;
+      }
+      this.stop();
+      this.lines = lines || [];
+      this.queueIdx = 0;
+      this.playing = true;
+      const wave = document.getElementById("waveBars");
+      if (wave) wave.classList.add("playing");
+      this._speakNext(rate);
+    },
+    _speakNext(rate) {
+      if (!this.playing || this.queueIdx >= this.lines.length) {
+        this.stop();
+        const status = document.getElementById("audioStatusText");
+        if (status) status.textContent = "Audio selesai ✓";
+        return;
+      }
+      const line = this.lines[this.queueIdx];
+      const status = document.getElementById("audioStatusText");
+      if (status) status.textContent = `Berbicara: ${line.speaker}...`;
+      const utter = new SpeechSynthesisUtterance(line.text);
+      utter.lang = "en-US";
+      utter.rate = parseFloat(rate) || 1.0;
+      const voice = this.pickVoice(line.speaker);
+      if (voice) utter.voice = voice;
+      utter.onend = () => {
+        if (!this.playing) return;
+        this.queueIdx += 1;
+        setTimeout(() => this._speakNext(rate), 280);
+      };
+      utter.onerror = () => this.stop();
+      window.speechSynthesis.speak(utter);
+    },
+  };
+  audioEngine.init();
+
+  // --------------------------------------------------------------------------
+  // 5. Navigation & Theme
+  // --------------------------------------------------------------------------
+  const views = ["dashboard", "practice", "exam", "flashcards", "runner", "summary", "mistakes", "guide"];
+
+  const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function animateNumber(el, target, { prefix = "", suffix = "", duration = 520 } = {}) {
+    if (!el || !isFinite(target)) return;
+    if (REDUCED_MOTION || target === 0) {
+      el.textContent = `${prefix}${target.toLocaleString("id-ID")}${suffix}`;
+      return;
+    }
+    const startVal = 0;
+    const t0 = performance.now();
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const val = Math.round(startVal + (target - startVal) * eased);
+      el.textContent = `${prefix}${val.toLocaleString("id-ID")}${suffix}`;
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  function launchConfetti() {
+    if (REDUCED_MOTION) return;
+    const layer = document.createElement("div");
+    layer.className = "confetti-layer";
+    const colors = ["#2563eb", "#ff5a36", "#10b981", "#f59e0b", "#7c3aed"];
+    for (let i = 0; i < 34; i++) {
+      const bit = document.createElement("span");
+      bit.className = "confetti-bit";
+      bit.style.left = `${Math.random() * 100}%`;
+      bit.style.background = colors[i % colors.length];
+      bit.style.animationDelay = `${(Math.random() * 0.45).toFixed(2)}s`;
+      bit.style.setProperty("--dx", `${Math.round((Math.random() - 0.5) * 140)}px`);
+      layer.appendChild(bit);
+    }
+    document.body.appendChild(layer);
+    setTimeout(() => layer.remove(), 2400);
+  }
+
+  function showToast(msg, variant = "emerald") {
+    const stack = document.getElementById("toastStack");
+    if (!stack) return;
+    const item = document.createElement("div");
+    item.className = `toast-item${variant === "coral" ? " coral" : ""}`;
+    item.textContent = msg;
+    stack.appendChild(item);
+    setTimeout(() => {
+      item.style.opacity = "0";
+      item.style.transform = "translateY(8px)";
+      item.style.transition = "all 0.2s ease";
+      setTimeout(() => item.remove(), 220);
+    }, 2400);
+  }
+
+  function showView(name) {
+    audioEngine.stop();
+    views.forEach((v) => {
+      const el = document.getElementById(`view-${v}`);
+      if (el) el.classList.toggle("hidden", v !== name);
+    });
+    document.querySelectorAll(".nav-btn, .mob-nav-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.view === name);
+    });
+    const hairline = document.getElementById("runnerHairline");
+    if (hairline) hairline.classList.toggle("hidden", name !== "runner");
+    if (name === "dashboard") renderDashboard();
+    if (name === "practice") updatePracticeMatchCount();
+    if (name === "mistakes") renderMistakesView();
+    if (name === "flashcards") renderFlashcard();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function applyTheme(theme) {
+    state.theme = theme;
+    document.documentElement.setAttribute("data-theme", theme);
+    const btn = document.getElementById("themeToggleBtn");
+    if (btn) btn.textContent = theme === "dark" ? "☀️ Mode Terang" : "🌙 Mode Gelap";
+    saveState();
+  }
+
+  // --------------------------------------------------------------------------
+  // 6. Dashboard Rendering
+  // --------------------------------------------------------------------------
+  function renderDashboard() {
+    const totalBank = ALL_QUESTIONS.length;
+    document.getElementById("sidebarBankCount").textContent = `${totalBank.toLocaleString("id-ID")} Soal Terverifikasi`;
+
+    const histEntries = Object.entries(state.history);
+    const solvedCount = histEntries.length;
+    const correctCount = histEntries.filter(([, v]) => v.correct).length;
+    const accuracy = solvedCount ? Math.round((correctCount / solvedCount) * 100) : 0;
+
+    animateNumber(document.getElementById("statSolved"), solvedCount);
+    document.getElementById("statSolvedPct").textContent = `${((solvedCount / totalBank) * 100).toFixed(1)}% dari ${totalBank.toLocaleString("id-ID")} soal`;
+    animateNumber(document.getElementById("statAccuracy"), accuracy, { suffix: "%" });
+    document.getElementById("statCorrectCount").textContent = `${correctCount} benar / ${solvedCount} soal`;
+    animateNumber(document.getElementById("statMistakes"), state.mistakes.length);
+    document.getElementById("statBookmarks").textContent = `${state.bookmarks.length} soal di-bookmark`;
+    document.getElementById("streakPill").textContent = `🔥 Streak: ${state.streak.count || 1} Hari`;
+
+    // Daily Goal, Target Score & Exam Countdown
+    const goals = Object.assign({ targetScore: 550, dailyTarget: 30, examDate: "" }, state.goals);
+    state.goals = goals;
+    const todaySolved = (state.dailyLog && state.dailyLog[todayKey()]) || 0;
+    const dailyPct = Math.min(100, Math.round((todaySolved / goals.dailyTarget) * 100));
+    document.getElementById("targetPill").textContent = `🎯 Target: ${goals.targetScore}+`;
+    document.getElementById("chartTargetBadge").textContent = `Garis Target: ${goals.targetScore}`;
+    document.getElementById("dailyGoalLabel").textContent = `📅 Target Harian: ${todaySolved} / ${goals.dailyTarget} soal hari ini${todaySolved >= goals.dailyTarget ? " 🎉 Tercapai!" : ""}`;
+    document.getElementById("dailyGoalFill").style.width = `${dailyPct}%`;
+    const ringFill = document.getElementById("dailyRingFill");
+    const ringPct = document.getElementById("dailyRingPct");
+    const goalBadge = document.getElementById("dailyGoalBadge");
+    if (ringFill) {
+      const circ = 201.06;
+      ringFill.style.strokeDashoffset = (circ * (1 - dailyPct / 100)).toFixed(2);
+    }
+    if (ringPct) ringPct.textContent = `${dailyPct}%`;
+    if (goalBadge) {
+      goalBadge.textContent = todaySolved >= goals.dailyTarget ? "🎉 Tercapai!" : `${todaySolved}/${goals.dailyTarget}`;
+    }
+    document.getElementById("goalScoreSelect").value = String(goals.targetScore);
+    document.getElementById("goalDailySelect").value = String(goals.dailyTarget);
+    document.getElementById("goalExamDate").value = goals.examDate || "";
+
+    const cdEl = document.getElementById("examCountdownText");
+    if (goals.examDate) {
+      const dExam = new Date(goals.examDate + "T00:00:00");
+      const dNow = new Date(todayKey() + "T00:00:00");
+      const daysLeft = Math.round((dExam - dNow) / 86400000);
+      cdEl.textContent =
+        daysLeft > 0
+          ? `⏳ H-${daysLeft} Hari Menuju Ujian EPT`
+          : daysLeft === 0
+          ? "🔥 Hari Ini Ujian EPT — Semangat!"
+          : `✅ Ujian telah berlalu (${Math.abs(daysLeft)} hari lalu)`;
+    } else {
+      cdEl.textContent = "Atur tanggal ujianmu di samping →";
+    }
+
+    renderScoreChart(goals.targetScore);
+
+    const badge = document.getElementById("mistakeBadge");
+    if (state.mistakes.length > 0) {
+      badge.textContent = state.mistakes.length;
+      badge.classList.remove("hidden");
+    } else {
+      badge.classList.add("hidden");
+    }
+
+    // Estimated EPT Score + Animated SVG Score Gauge
+    let numericScore = 0;
+    if (state.exams.length > 0) {
+      const latest = state.exams[0];
+      numericScore = latest.total;
+      animateNumber(document.getElementById("statEstScore"), latest.total);
+      document.getElementById("statEstBand").textContent = scoreBandLabel(latest.total);
+    } else if (solvedCount >= 5) {
+      const secAcc = (secList) => {
+        const solved = secList.filter((q) => state.history[q.id]);
+        if (!solved.length) return accuracy / 100;
+        return solved.filter((q) => state.history[q.id].correct).length / solved.length;
+      };
+      const s1 = scaleSection(secAcc(BANK.listening) * 50, 50, 68);
+      const s2 = scaleSection(secAcc([...BANK.structure, ...BANK.written]) * 40, 40, 68);
+      const s3 = scaleSection(secAcc(BANK.reading) * 50, 50, 67);
+      const est = computeTotalEPT(s1, s2, s3);
+      numericScore = est;
+      animateNumber(document.getElementById("statEstScore"), est, { prefix: "~" });
+      document.getElementById("statEstBand").textContent = scoreBandLabel(est);
+    } else {
+      document.getElementById("statEstScore").textContent = "—";
+      document.getElementById("statEstBand").textContent = "Kerjakan min. 5 soal untuk estimasi";
+    }
+    const gaugeEl = document.getElementById("scoreGaugeFill");
+    if (gaugeEl) {
+      const circ = 314.16;
+      const ratio = numericScore > 0 ? Math.max(0.05, Math.min(1, (numericScore - 310) / (677 - 310))) : 0;
+      gaugeEl.style.strokeDashoffset = (circ * (1 - ratio)).toFixed(2);
+    }
+
+    renderMilestones(solvedCount, numericScore);
+    renderSmartRecommendation(solvedCount, numericScore);
+
+    // Section Progress Bars
+    const sections = [
+      { key: "listening", label: "Section 1: Listening Comprehension", color: "sky" },
+      { key: "structure", label: "Section 2A: Structure", color: "primary" },
+      { key: "written", label: "Section 2B: Written Expression", color: "violet" },
+      { key: "reading", label: "Section 3: Reading Comprehension", color: "emerald" },
+      { key: "vocab", label: "Bonus: Academic Vocabulary & Idioms", color: "amber" },
+    ];
+    const progHtml = sections
+      .map((s) => {
+        const list = BANK[s.key];
+        const done = list.filter((q) => state.history[q.id]).length;
+        const ok = list.filter((q) => state.history[q.id] && state.history[q.id].correct).length;
+        const pct = list.length ? Math.round((done / list.length) * 100) : 0;
+        const acc = done ? Math.round((ok / done) * 100) : 0;
+        return `
+          <div class="prog-row">
+            <div class="prog-head">
+              <span>${s.label}</span>
+              <span style="color:var(--text-muted);">${done}/${list.length} (${pct}%) • Akurasi ${acc}%</span>
+            </div>
+            <div class="prog-track">
+              <div class="prog-fill ${s.color}" style="width:${Math.max(pct, done ? 2 : 0)}%"></div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+    document.getElementById("sectionProgressList").innerHTML = progHtml;
+
+    // Weakest Skills Analysis
+    const skillStats = {};
+    for (const [qid, rec] of histEntries) {
+      const q = Q_BY_ID[qid];
+      if (!q) continue;
+      if (!skillStats[q.skill]) skillStats[q.skill] = { total: 0, correct: 0 };
+      skillStats[q.skill].total += 1;
+      if (rec.correct) skillStats[q.skill].correct += 1;
+    }
+    const ranked = Object.entries(skillStats)
+      .filter(([, v]) => v.total >= 2)
+      .map(([skill, v]) => ({ skill, acc: Math.round((v.correct / v.total) * 100), total: v.total }))
+      .sort((a, b) => a.acc - b.acc)
+      .slice(0, 5);
+
+    const weakBox = document.getElementById("weakSkillsList");
+    if (!ranked.length) {
+      weakBox.innerHTML = `<p class="page-desc">Belum ada data cukup. Kerjakan minimal 10 soal untuk melihat topik terlemah yang perlu diprioritaskan!</p>`;
+    } else {
+      weakBox.innerHTML = ranked
+        .map(
+          (r) => `
+          <div class="prog-row">
+            <div class="prog-head">
+              <span>${r.skill}</span>
+              <span style="color:${r.acc < 70 ? "var(--rose)" : "var(--emerald)"};">${r.acc}% benar (${r.total} soal)</span>
+            </div>
+            <div class="prog-track">
+              <div class="prog-fill ${r.acc < 60 ? "rose" : r.acc < 80 ? "amber" : "emerald"}" style="width:${r.acc}%"></div>
+            </div>
+          </div>
+        `
+        )
+        .join("");
+    }
+
+    // Exam History Table
+    document.getElementById("simCountPill").textContent = `${state.exams.length} Simulasi`;
+    const simNum = document.getElementById("simCountNum");
+    if (simNum) simNum.textContent = state.exams.length;
+    const tbody = document.getElementById("examHistoryBody");
+    if (!state.exams.length) {
+      tbody.innerHTML = `<tr><td colspan="6" style="color:var(--text-muted); text-align:center; padding:18px;">Belum ada riwayat simulasi ujian. Mulai simulasi pertama di menu Simulasi Ujian EPT!</td></tr>`;
+    } else {
+      tbody.innerHTML = state.exams
+        .slice(0, 15)
+        .map(
+          (ex) => `
+          <tr>
+            <td>${ex.date}</td>
+            <td><span class="pill ${ex.mode === "Full EPT" ? "pill-primary" : "pill-emerald"}">${ex.mode}</span></td>
+            <td><strong>${ex.s1}</strong> <span style="color:var(--text-muted); font-size:12px;">(${ex.raw.s1})</span></td>
+            <td><strong>${ex.s2}</strong> <span style="color:var(--text-muted); font-size:12px;">(${ex.raw.s2})</span></td>
+            <td><strong>${ex.s3}</strong> <span style="color:var(--text-muted); font-size:12px;">(${ex.raw.s3})</span></td>
+            <td><strong style="font-size:15px; color:var(--primary);">${ex.total}</strong></td>
+          </tr>
+        `
+        )
+        .join("");
+    }
+  }
+
+  let recActionHandler = null;
+
+  function renderMilestones(solvedCount, estScore) {
+    const row = document.getElementById("milestonesRow");
+    if (!row) return;
+    const fcMastered = Object.values(state.flashcards || {}).filter((v) => v === "mastered").length;
+    const bestExam = state.exams.reduce((m, e) => Math.max(m, e.total || 0), estScore || 0);
+    const items = [
+      { icon: "🎯", title: "Pemanasan", sub: "10+ soal selesai", ok: solvedCount >= 10 },
+      { icon: "⚡", title: "100 Club", sub: "100+ soal selesai", ok: solvedCount >= 100 },
+      { icon: "🔥", title: "Konsisten", sub: "Streak 3+ hari", ok: (state.streak.count || 1) >= 3 },
+      { icon: "🏆", title: "Siap CPNS 550+", sub: "Skor ≥ 550", ok: bestExam >= 550 },
+      { icon: "💎", title: "Elite C1 625+", sub: "Skor ≥ 625", ok: bestExam >= 625 },
+      { icon: "🃏", title: "Vocab Master", sub: "25+ kartu hafal", ok: fcMastered >= 25 },
+    ];
+    row.innerHTML = items
+      .map(
+        (m) => `
+        <div class="milestone-chip${m.ok ? " unlocked" : ""}">
+          <span class="ms-icon">${m.icon}</span>
+          <div>
+            <div class="ms-title">${m.title}${m.ok ? " ✓" : ""}</div>
+            <div class="ms-sub">${m.sub}</div>
+          </div>
+        </div>
+      `
+      )
+      .join("");
+  }
+
+  function renderSmartRecommendation(solvedCount, estScore) {
+    const msgEl = document.getElementById("recMessage");
+    const btnEl = document.getElementById("recActionBtn");
+    if (!msgEl || !btnEl) return;
+
+    if (state.exams.length > 0 && state.exams[0].s2 < Math.min(state.exams[0].s1, state.exams[0].s3) - 4) {
+      const ex = state.exams[0];
+      msgEl.textContent = `Section 2 kamu (${ex.s2}) punya potensi lonjakan terbesar dibanding S1 (${ex.s1}) & S3 (${ex.s3}). Fokus 15 menit ke Paket 6 Pola Target 650+!`;
+      btnEl.textContent = "🚀 Drill 6 Pola 650+";
+      recActionHandler = () => document.getElementById("dashBoosterBtn").click();
+    } else if (state.mistakes.length >= 5) {
+      msgEl.textContent = `Ada ${state.mistakes.length} soal di Bank Salah yang siap kamu tuntaskan hari ini agar tidak terulang di hari ujian!`;
+      btnEl.textContent = `🎯 Review ${Math.min(20, state.mistakes.length)} Soal Salah`;
+      recActionHandler = () => document.getElementById("dashWeakDrillBtn").click();
+    } else if (solvedCount < 15) {
+      msgEl.textContent = "Baru mulai? Coba Mini EPT Express (35 soal • 30 menit) atau Latihan Cepat 20 soal untuk memetakan kekuatan & kelemahanmu!";
+      btnEl.textContent = "⚡ Mulai Latihan Cepat";
+      recActionHandler = () => document.getElementById("dashQuickDrillBtn").click();
+    } else {
+      msgEl.textContent = `Progres mantap (${solvedCount} soal selesai)! Asah kecepatan refleks Section 2 dengan 1 sesi Grammar Speed Blitz (5 menit).`;
+      btnEl.textContent = "🔥 Mulai Speed Blitz";
+      recActionHandler = () => document.getElementById("startBlitzBtn").click();
+    }
+  }
+
+  function renderScoreChart(targetScore) {
+    const wrap = document.getElementById("scoreChartWrap");
+    if (!wrap) return;
+    if (!state.exams || !state.exams.length) {
+      wrap.innerHTML = `<p class="page-desc" style="text-align:center; padding:18px;">Selesaikan minimal 1 Simulasi (Mini atau Full) untuk melihat grafik perkembangan skormu dibanding garis target!</p>`;
+      return;
+    }
+    const pts = [...state.exams].reverse().slice(-12);
+    const W = 680, H = 185, padL = 42, padR = 24, padT = 20, padB = 30;
+    const minY = 310, maxY = 677;
+    const yOf = (val) => padT + ((maxY - val) / (maxY - minY)) * (H - padT - padB);
+    const xOf = (idx) => pts.length === 1 ? W / 2 : padL + (idx / (pts.length - 1)) * (W - padL - padR);
+
+    const targetY = yOf(targetScore);
+    const polyPts = pts.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.total).toFixed(1)}`).join(" ");
+    const gridVals = [350, 450, 550, 650];
+    const gridLines = gridVals.map((v) => {
+      const y = yOf(v).toFixed(1);
+      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-width="1"/>
+              <text x="${padL - 8}" y="${parseFloat(y) + 4}" text-anchor="end" font-size="11" fill="var(--text-muted)">${v}</text>`;
+    }).join("");
+
+    const dots = pts.map((p, i) => {
+      const cx = xOf(i).toFixed(1);
+      const cy = yOf(p.total).toFixed(1);
+      const color = p.total >= targetScore ? "var(--emerald)" : "var(--primary)";
+      return `<circle cx="${cx}" cy="${cy}" r="5.5" fill="${color}" stroke="var(--surface)" stroke-width="2"/>
+              <text x="${cx}" y="${parseFloat(cy) - 10}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">${p.total}</text>
+              <text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="var(--text-muted)">#${i + 1}</text>`;
+    }).join("");
+
+    wrap.innerHTML = `
+      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+        ${gridLines}
+        <line x1="${padL}" y1="${targetY.toFixed(1)}" x2="${W - padR}" y2="${targetY.toFixed(1)}" stroke="var(--emerald)" stroke-width="1.5" stroke-dasharray="6 4"/>
+        <text x="${W - padR}" y="${(targetY - 5).toFixed(1)}" text-anchor="end" font-size="10.5" font-weight="700" fill="var(--emerald)">Target ${targetScore}</text>
+        ${pts.length > 1 ? `<polyline fill="none" stroke="var(--primary)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" points="${polyPts}"/>` : ""}
+        ${dots}
+      </svg>
+    `;
+  }
+
+  // --------------------------------------------------------------------------
+  // 7. Practice Filters & Pool Builder
+  // --------------------------------------------------------------------------
+  function populateSkillDropdown() {
+    const sec = document.getElementById("pracSection").value;
+    const pool = sec === "all" ? ALL_QUESTIONS : BANK[sec] || [];
+    const skills = Array.from(new Set(pool.map((q) => q.skill))).sort();
+    const sel = document.getElementById("pracSkill");
+    sel.innerHTML = `<option value="all">Semua Topik (${skills.length} topik)</option>` +
+      skills.map((sk) => `<option value="${escapeHtml(sk)}">${escapeHtml(sk)}</option>`).join("");
+  }
+
+  function getFilteredPracticePool() {
+    const sec = document.getElementById("pracSection").value;
+    const skill = document.getElementById("pracSkill").value;
+    const diff = document.getElementById("pracDiff").value;
+    const status = document.getElementById("pracStatus").value;
+
+    let pool = sec === "all" ? [...ALL_QUESTIONS] : [...(BANK[sec] || [])];
+    if (skill !== "all") pool = pool.filter((q) => q.skill === skill);
+    if (diff !== "all") pool = pool.filter((q) => q.difficulty === diff);
+
+    if (status === "mistakes") {
+      const mset = new Set(state.mistakes);
+      pool = pool.filter((q) => mset.has(q.id));
+    } else if (status === "bookmarked") {
+      const bset = new Set(state.bookmarks);
+      pool = pool.filter((q) => bset.has(q.id));
+    } else if (status === "unseen") {
+      const unseen = pool.filter((q) => !state.history[q.id]);
+      const seen = pool.filter((q) => state.history[q.id]);
+      return [...shuffle(unseen), ...shuffle(seen)];
+    }
+    return shuffle(pool);
+  }
+
+  function updatePracticeMatchCount() {
+    const pool = getFilteredPracticePool();
+    document.getElementById("pracMatchCount").textContent = `Tersedia: ${pool.length.toLocaleString("id-ID")} soal cocok`;
+    document.getElementById("startPracticeBtn").disabled = pool.length === 0;
+  }
+
+  // --------------------------------------------------------------------------
+  // 8. Quiz / Exam Runner State
+  // --------------------------------------------------------------------------
+  let session = null;
+  let timerInterval = null;
+
+  function startSession({ title, mode, questions, feedbackMode, durationSeconds }) {
+    if (!questions || !questions.length) {
+      alert("Tidak ada soal yang cocok dengan filter tersebut.");
+      return;
+    }
+    clearInterval(timerInterval);
+    session = {
+      title,
+      mode, // "practice" | "Full EPT" | "Mini EPT" | "Speed Blitz"
+      questions,
+      feedbackMode, // "instant" | "end"
+      index: 0,
+      answers: {}, // idx -> choice (0..3)
+      flags: new Set(),
+      remainingSec: durationSeconds || 0,
+      totalSec: durationSeconds || 0,
+      startedAt: Date.now(),
+      navDir: "next",
+      combo: 0,
+      bestCombo: 0,
+      finished: false,
+    };
+    const comboPill = document.getElementById("comboPill");
+    if (comboPill) comboPill.classList.add("hidden");
+
+    document.getElementById("runnerTitle").textContent = title;
+    const timerWrap = document.getElementById("timerWrap");
+    if (durationSeconds > 0) {
+      if (timerWrap) {
+        timerWrap.classList.remove("hidden");
+        timerWrap.classList.remove("warning");
+      }
+      renderTimer();
+      timerInterval = setInterval(() => {
+        if (!session || session.finished) {
+          clearInterval(timerInterval);
+          return;
+        }
+        session.remainingSec -= 1;
+        renderTimer();
+        if (session.remainingSec <= 0) {
+          clearInterval(timerInterval);
+          showToast("⏱️ Waktu ujian habis! Menilai otomatis...", "coral");
+          finishSession();
+        }
+      }, 1000);
+    } else if (timerWrap) {
+      timerWrap.classList.add("hidden");
+    }
+
+    showView("runner");
+    renderCurrentQuestion();
+  }
+
+  function renderTimer() {
+    const el = document.getElementById("runnerTimer");
+    const wrap = document.getElementById("timerWrap");
+    const arc = document.getElementById("timerRingArc");
+    const s = Math.max(0, session.remainingSec);
+    const mins = Math.floor(s / 60);
+    const secs = s % 60;
+    if (el) el.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    if (wrap) wrap.classList.toggle("warning", s <= 180);
+    if (arc && session.totalSec > 0) {
+      const circ = 59.69;
+      const ratio = Math.max(0, Math.min(1, s / session.totalSec));
+      arc.style.strokeDashoffset = (circ * (1 - ratio)).toFixed(2);
+    }
+  }
+
+  function renderWrittenText(raw, revealErrorIdx) {
+    return escapeHtml(raw).replace(/\[(A|B|C|D)\](.*?)\[\/\1\]/g, (_, letter, inner) => {
+      const idx = "ABCD".indexOf(letter);
+      const isErr = revealErrorIdx !== null && idx === revealErrorIdx;
+      return `<span class="we-seg${isErr ? " is-error" : ""}" data-letter="${letter}">${inner}</span>`;
+    });
+  }
+
+  // Visual Rule Flow Diagrams tailored per EPT skill (for Interactive Animated Discussion!)
+  function getSkillDiagram(q) {
+    const sk = (q.skill || "").toLowerCase();
+    if (sk.includes("subjunctive")) {
+      return [["insist / recommend + that", ""], ["Subjek", ""], ["V1 Polos / be + V3", "accent"]];
+    }
+    if (sk.includes("inversion")) {
+      return [["Negatif di Awal", "coral"], ["Auxiliary (did/have/can)", ""], ["Subjek", ""], ["Verb", "accent"]];
+    }
+    if (sk.includes("participle") || sk.includes("reduced")) {
+      return [["Sudah ada Verb Utama", ""], ["Aktif → V-ing", "accent"], ["Pasif → V3", "accent"]];
+    }
+    if (sk.includes("preposition") || sk.includes("adverb")) {
+      return [["Frasa Benda → Despite / Because of", ""], ["Klausa S+V → Although / Because", "accent"]];
+    }
+    if (sk.includes("subject-verb")) {
+      return [["Subjek Inti", ""], ["Coret (of/in/on)", "coral"], ["Tunggal +s | Jamak polos", "accent"]];
+    }
+    if (sk.includes("verb form") || sk.includes("tense") || sk.includes("gerund")) {
+      return [["has/was + V3", "accent"], ["modal + V1 polos", ""], ["preposisi + V-ing", "accent"]];
+    }
+    if (sk.includes("parallel")) {
+      return [["both → and", "accent"], ["neither → nor", "accent"], ["not only → but also", "accent"]];
+    }
+    if (sk.includes("pronoun")) {
+      return [["Each / Every + Benda", ""], ["Tunggal", "coral"], ["its / his or her", "accent"]];
+    }
+    if (sk.includes("word form")) {
+      return [["Adj + Benda", "accent"], ["Adv (-ly) + Verb / Adj", "accent"]];
+    }
+    if (sk.includes("comparative")) {
+      return [["The + lebih...", ""], ["the + lebih...", "accent"], ["2 hal: -er | ≥3 hal: -est", ""]];
+    }
+    if (sk.includes("appositive")) {
+      return [["Subjek", ""], [", Frasa Penjelas (tanpa is/was) ,", "coral"], ["Verb Utama", "accent"]];
+    }
+    if (q.section === "listening") {
+      return [["Fokus Pembicara 2", "coral"], ["Tangkap Idiom / Makna Tersirat", ""], ["Pilih Parafrase", "accent"]];
+    }
+    if (q.section === "reading") {
+      return [["Scan Kata Kunci", ""], ["Baca 1–2 Kalimat Konteks", ""], ["Cocokkan Parafrase", "accent"]];
+    }
+    return [["Cek Konteks Kalimat", ""], ["Tentukan Nuansa / Kolokasi", "accent"]];
+  }
+
+  function highlightExplanationText(text) {
+    let safe = escapeHtml(text);
+    // Highlight quoted grammar words/phrases cleanly
+    safe = safe.replace(/'([^']{1,42})'/g, `<span class="exp-hl">$1</span>`);
+    return safe;
+  }
+
+  function buildAnimatedExplanationHtml(q, chosen, letters) {
+    const ok = chosen === q.answer;
+    const les = findLesson(q.section, q.skill);
+
+    // Visual Comparison strip when user picked a different option
+    const compareHtml = !ok
+      ? `
+        <div class="exp-compare">
+          <div class="exp-cmp-pill is-yours">❌ Pilihanmu: (${letters[chosen]}) ${escapeHtml(q.options[chosen])}</div>
+          <div class="exp-cmp-pill is-key">✅ Kunci Benar: (${letters[q.answer]}) ${escapeHtml(q.options[q.answer])}</div>
+        </div>
+      `
+      : "";
+
+    // Split structured step-by-step reasoning if markers exist, otherwise sentence-split
+    const rawExp = q.explanation || "";
+    let stepParts = [];
+    if (rawExp.includes("🎯") || rawExp.includes("📐")) {
+      stepParts = rawExp
+        .split(/(?=🎯|📐|✅)/g)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    } else {
+      const sents = rawExp.split(/(?<=[.!])\s+/).filter(Boolean);
+      stepParts = sents.length > 1 ? sents.slice(0, 3) : [rawExp];
+    }
+
+    const stepsHtml = `<div class="exp-steps">${stepParts
+      .map((s) => `<div class="exp-step">${highlightExplanationText(s)}</div>`)
+      .join("")}</div>`;
+
+    // Visual Diagram (expandable)
+    const nodes = getSkillDiagram(q);
+    const diagHtml = `<div class="exp-diagram hidden" id="expDiagramBox">${nodes
+      .map(
+        ([label, tone], idx) =>
+          `<span class="diag-node ${tone}">${escapeHtml(label)}</span>${
+            idx < nodes.length - 1 ? `<span class="diag-arrow">→</span>` : ""
+          }`
+      )
+      .join("")}</div>`;
+
+    return `
+      <strong>${ok ? "✅ Tepat Sekali!" : "❌ Belum Tepat — Yuk Bedah Alasannya:"}</strong>
+      ${compareHtml}
+      ${stepsHtml}
+      ${diagHtml}
+      <div class="exp-actions-row">
+        <button class="btn btn-outline btn-sm" id="toggleDiagBtn">🔍 Lihat Diagram Rumus</button>
+        ${les ? `<button class="btn btn-primary btn-sm open-lesson-btn" data-lid="${les.id}">📘 Materi: ${escapeHtml(les.title)}</button>` : ""}
+      </div>
+    `;
+  }
+
+  function renderCurrentQuestion() {
+    if (!session) return;
+    audioEngine.stop();
+
+    const qCard = document.getElementById("questionCard");
+    if (qCard && !REDUCED_MOTION && session.navDir) {
+      qCard.classList.remove("q-slide-next", "q-slide-prev");
+      void qCard.offsetWidth;
+      qCard.classList.add(session.navDir === "prev" ? "q-slide-prev" : "q-slide-next");
+      session.navDir = null;
+    }
+
+    const q = session.questions[session.index];
+    const total = session.questions.length;
+    const chosen = session.answers[session.index];
+    const isAnswered = chosen !== undefined;
+    const showResult = isAnswered && session.feedbackMode === "instant";
+
+    document.getElementById("runnerProgressPill").textContent = `Soal ${session.index + 1} / ${total}`;
+    const hf = document.getElementById("runnerHairlineFill");
+    if (hf) hf.style.width = `${Math.round(((session.index + 1) / total) * 100)}%`;
+    document.getElementById("qPartBadge").textContent = q.part;
+    document.getElementById("qSkillBadge").textContent = q.skill;
+    const diffMap = { easy: "Easy", medium: "Medium", hard: "Hard" };
+    document.getElementById("qDiffBadge").textContent = diffMap[q.difficulty] || q.difficulty;
+
+    // Flag & Bookmark buttons
+    const flagBtn = document.getElementById("flagBtn");
+    flagBtn.textContent = session.flags.has(session.index) ? "🚩 Ditandai" : "🚩 Ragu";
+    flagBtn.classList.toggle("btn-primary", session.flags.has(session.index));
+    flagBtn.classList.toggle("btn-outline", !session.flags.has(session.index));
+
+    const bmBtn = document.getElementById("bookmarkBtn");
+    const isBm = state.bookmarks.includes(q.id);
+    bmBtn.textContent = isBm ? "★ Tersimpan" : "☆ Bookmark";
+    bmBtn.classList.toggle("btn-primary", isBm);
+    bmBtn.classList.toggle("btn-outline", !isBm);
+
+    // Personal Study Note
+    const existingNote = (state.notes && state.notes[q.id]) || "";
+    const noteToggleBtn = document.getElementById("noteToggleBtn");
+    const noteBox = document.getElementById("noteBox");
+    const noteTextarea = document.getElementById("noteTextarea");
+    const noteStatus = document.getElementById("noteSavedStatus");
+    if (noteToggleBtn && noteBox && noteTextarea) {
+      noteToggleBtn.textContent = existingNote ? "📝 Catatan ✓" : "📝 Catatan";
+      noteToggleBtn.classList.toggle("btn-primary", !!existingNote);
+      noteToggleBtn.classList.toggle("btn-outline", !existingNote);
+      noteTextarea.value = existingNote;
+      noteBox.classList.toggle("hidden", !existingNote);
+      if (noteStatus) noteStatus.textContent = "";
+    }
+
+    // Reading Split Pane
+    const layout = document.getElementById("runnerLayout");
+    const passagePane = document.getElementById("passagePane");
+    const navPanel = document.getElementById("navPanel");
+    if (q.section === "reading" && q.passageId && PASSAGES[q.passageId]) {
+      const pas = PASSAGES[q.passageId];
+      layout.classList.add("reading-split");
+      passagePane.classList.remove("hidden");
+      navPanel.classList.add("hidden");
+      document.getElementById("passageTopic").textContent = pas.topic;
+      document.getElementById("passageTitle").textContent = pas.title;
+      document.getElementById("passageBody").innerHTML = pas.paragraphs
+        .map((p, idx) => `<p class="passage-para"><span class="para-num">${idx + 1}</span>${escapeHtml(p)}</p>`)
+        .join("");
+    } else {
+      layout.classList.remove("reading-split");
+      passagePane.classList.add("hidden");
+      navPanel.classList.remove("hidden");
+    }
+
+    // Listening Audio Panel
+    const audioPanel = document.getElementById("audioPanel");
+    const transcriptBox = document.getElementById("transcriptBox");
+    const toggleTransBtn = document.getElementById("toggleTranscriptBtn");
+    if (q.section === "listening" && q.audio) {
+      audioPanel.classList.remove("hidden");
+      audioEngine.preload(q.audioFile || null);
+      transcriptBox.classList.add("hidden");
+      transcriptBox.innerHTML = q.audio
+        .map((line) => `<div class="transcript-line"><strong>${escapeHtml(line.speaker)}:</strong> ${escapeHtml(line.text)}</div>`)
+        .join("");
+      toggleTransBtn.textContent = "📄 Lihat Transkrip";
+      // Hide transcript button in strict Exam Simulation unless answered
+      toggleTransBtn.classList.toggle("hidden", session.feedbackMode === "end");
+    } else {
+      audioPanel.classList.add("hidden");
+    }
+
+    // Question Text
+    const qTextEl = document.getElementById("qText");
+    if (q.section === "written") {
+      qTextEl.innerHTML = renderWrittenText(q.question, showResult ? q.answer : null);
+    } else {
+      qTextEl.textContent = q.question;
+    }
+
+    // Options
+    const letters = ["A", "B", "C", "D"];
+    const optsHtml = q.options
+      .map((opt, idx) => {
+        let cls = "opt-btn";
+        if (showResult) {
+          if (idx === q.answer) cls += " correct";
+          else if (idx === chosen && chosen !== q.answer) cls += " wrong";
+        } else if (chosen === idx) {
+          cls += " selected";
+        }
+        return `
+          <button class="${cls}" data-opt="${idx}" ${showResult ? "disabled" : ""}>
+            <span class="opt-key">${letters[idx]}</span>
+            <span>${escapeHtml(opt)}</span>
+          </button>
+        `;
+      })
+      .join("");
+    const optsEl = document.getElementById("optionsList");
+    optsEl.innerHTML = optsHtml;
+    optsEl.querySelectorAll(".opt-btn").forEach((btn) => {
+      btn.addEventListener("click", () => selectOption(parseInt(btn.dataset.opt, 10)));
+    });
+
+    // Animated Interactive Explanation Box + Visual Diagram + 1-Click Materi
+    const expBox = document.getElementById("explanationBox");
+    if (showResult) {
+      const ok = chosen === q.answer;
+      expBox.className = `explanation-box ${ok ? "correct-exp" : "wrong-exp"}`;
+      expBox.innerHTML = buildAnimatedExplanationHtml(q, chosen, letters);
+      const lbtn = expBox.querySelector(".open-lesson-btn");
+      if (lbtn) lbtn.addEventListener("click", () => openLessonModal(lbtn.dataset.lid));
+      const dbtn = expBox.querySelector("#toggleDiagBtn");
+      const dbox = expBox.querySelector("#expDiagramBox");
+      if (dbtn && dbox) {
+        dbtn.addEventListener("click", () => {
+          const hidden = dbox.classList.toggle("hidden");
+          dbtn.textContent = hidden ? "🔍 Lihat Diagram Rumus" : "🔼 Sembunyikan Diagram";
+        });
+      }
+    } else {
+      expBox.className = "explanation-box hidden";
+      expBox.innerHTML = "";
+    }
+
+    // Prev / Next buttons
+    document.getElementById("prevQBtn").disabled = session.index === 0;
+    const nextBtn = document.getElementById("nextQBtn");
+    if (session.index === total - 1) {
+      nextBtn.textContent = "Selesai & Nilai ✓";
+    } else {
+      nextBtn.textContent = "Berikutnya →";
+    }
+
+    renderNavigator();
+  }
+
+  function selectOption(optIdx) {
+    if (!session || session.finished) return;
+    if (session.feedbackMode === "instant" && session.answers[session.index] !== undefined) return;
+
+    session.answers[session.index] = optIdx;
+    const q = session.questions[session.index];
+
+    // Record immediately in instant mode
+    if (session.feedbackMode === "instant") {
+      const ok = optIdx === q.answer;
+      recordAnswer(q, ok);
+      session.combo = ok ? (session.combo || 0) + 1 : 0;
+      session.bestCombo = Math.max(session.bestCombo || 0, session.combo);
+      const comboPill = document.getElementById("comboPill");
+      if (comboPill) {
+        if (session.combo >= 2) {
+          comboPill.textContent = `🔥 Combo x${session.combo}`;
+          comboPill.classList.remove("hidden");
+        } else {
+          comboPill.classList.add("hidden");
+        }
+      }
+    }
+    renderCurrentQuestion();
+  }
+
+  function recordAnswer(q, isCorrect) {
+    const prev = state.history[q.id] || { attempts: 0, correct: false };
+    state.history[q.id] = {
+      attempts: prev.attempts + 1,
+      correct: isCorrect,
+      lastAt: Date.now(),
+    };
+    if (!state.dailyLog) state.dailyLog = {};
+    const tk = todayKey();
+    const prevToday = state.dailyLog[tk] || 0;
+    state.dailyLog[tk] = prevToday + 1;
+    const goalTarget = (state.goals && state.goals.dailyTarget) || 30;
+    if (prevToday < goalTarget && state.dailyLog[tk] >= goalTarget) {
+      showToast(`🎉 Target Harian ${goalTarget} soal tercapai!`);
+      launchConfetti();
+    }
+    if (isCorrect) {
+      state.mistakes = state.mistakes.filter((id) => id !== q.id);
+    } else if (!state.mistakes.includes(q.id)) {
+      state.mistakes.unshift(q.id);
+    }
+    saveState();
+  }
+
+  function renderNavigator() {
+    if (!session) return;
+    const total = session.questions.length;
+    const answeredCnt = Object.keys(session.answers).length;
+    document.getElementById("navAnsweredSummary").textContent = `${answeredCnt}/${total}`;
+
+    const mapHtml = session.questions
+      .map((q, idx) => {
+        const ans = session.answers[idx];
+        let cls = "qnum-btn";
+        if (idx === session.index) cls += " current";
+        if (ans !== undefined) {
+          if (session.feedbackMode === "instant") {
+            cls += ans === q.answer ? " ok" : " bad";
+          } else {
+            cls += " answered";
+          }
+        }
+        if (session.flags.has(idx)) cls += " flagged";
+        return `<button class="${cls}" data-qidx="${idx}">${idx + 1}</button>`;
+      })
+      .join("");
+
+    const navGrid = document.getElementById("navGrid");
+    navGrid.innerHTML = mapHtml;
+    const mobGrid = document.getElementById("mobileNavGrid");
+    if (mobGrid) mobGrid.innerHTML = mapHtml;
+
+    const bindJump = (root, closeSheet) => {
+      if (!root) return;
+      root.querySelectorAll(".qnum-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const targetIdx = parseInt(btn.dataset.qidx, 10);
+          session.navDir = targetIdx < session.index ? "prev" : "next";
+          session.index = targetIdx;
+          if (closeSheet) {
+            const sh = document.getElementById("mobileNavSheet");
+            if (sh) sh.classList.add("hidden");
+          }
+          renderCurrentQuestion();
+        });
+      });
+    };
+    bindJump(navGrid, false);
+    bindJump(mobGrid, true);
+  }
+
+  // --------------------------------------------------------------------------
+  // 9. Finish Session & Summary Report
+  // --------------------------------------------------------------------------
+  function finishSession() {
+    if (!session) return;
+    clearInterval(timerInterval);
+    audioEngine.stop();
+    session.finished = true;
+
+    // Record answers for "end" feedback mode
+    if (session.feedbackMode === "end") {
+      session.questions.forEach((q, idx) => {
+        const chosen = session.answers[idx];
+        if (chosen !== undefined) {
+          recordAnswer(q, chosen === q.answer);
+        }
+      });
+    }
+
+    const total = session.questions.length;
+    let correct = 0;
+    let wrong = 0;
+    let skipped = 0;
+    const secBuckets = {
+      s1: { ok: 0, tot: 0 },
+      s2: { ok: 0, tot: 0 },
+      s3: { ok: 0, tot: 0 },
+    };
+
+    session.questions.forEach((q, idx) => {
+      const chosen = session.answers[idx];
+      const isOk = chosen === q.answer;
+      if (chosen === undefined) skipped += 1;
+      else if (isOk) correct += 1;
+      else wrong += 1;
+
+      if (q.section === "listening") {
+        secBuckets.s1.tot += 1;
+        if (isOk) secBuckets.s1.ok += 1;
+      } else if (q.section === "structure" || q.section === "written") {
+        secBuckets.s2.tot += 1;
+        if (isOk) secBuckets.s2.ok += 1;
+      } else if (q.section === "reading") {
+        secBuckets.s3.tot += 1;
+        if (isOk) secBuckets.s3.ok += 1;
+      }
+    });
+
+    const isExam = session.mode === "Full EPT" || session.mode === "Mini EPT";
+    const pct = Math.round((correct / total) * 100);
+
+    if (isExam) {
+      const s1 = scaleSection(secBuckets.s1.ok, secBuckets.s1.tot, 68);
+      const s2 = scaleSection(secBuckets.s2.ok, secBuckets.s2.tot, 68);
+      const s3 = scaleSection(secBuckets.s3.ok, secBuckets.s3.tot, 67);
+      const eptTotal = computeTotalEPT(s1, s2, s3);
+
+      state.exams.unshift({
+        date: new Date().toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }),
+        mode: session.mode,
+        s1, s2, s3,
+        total: eptTotal,
+        raw: {
+          s1: `${secBuckets.s1.ok}/${secBuckets.s1.tot}`,
+          s2: `${secBuckets.s2.ok}/${secBuckets.s2.tot}`,
+          s3: `${secBuckets.s3.ok}/${secBuckets.s3.tot}`,
+        },
+      });
+      saveState();
+
+      document.getElementById("summarySubtitle").textContent = `Hasil ${session.mode} Simulation (Skala Resmi 310–677)`;
+      document.getElementById("summaryBigScore").textContent = eptTotal;
+      document.getElementById("summaryMessage").textContent = scoreBandLabel(eptTotal);
+      document.getElementById("summaryStatsGrid").innerHTML = `
+        <div class="stat-card"><span class="stat-label">Section 1: Listening</span><span class="stat-value" style="color:var(--sky);">${s1}</span><span class="stat-sub">${secBuckets.s1.ok}/${secBuckets.s1.tot} benar</span></div>
+        <div class="stat-card"><span class="stat-label">Section 2: Structure & WE</span><span class="stat-value" style="color:var(--primary);">${s2}</span><span class="stat-sub">${secBuckets.s2.ok}/${secBuckets.s2.tot} benar</span></div>
+        <div class="stat-card"><span class="stat-label">Section 3: Reading</span><span class="stat-value" style="color:var(--emerald);">${s3}</span><span class="stat-sub">${secBuckets.s3.ok}/${secBuckets.s3.tot} benar</span></div>
+        <div class="stat-card"><span class="stat-label">Akurasi Total</span><span class="stat-value">${pct}%</span><span class="stat-sub">${correct} benar • ${wrong} salah • ${skipped} kosong</span></div>
+      `;
+    } else {
+      const elapsedSec = Math.max(1, Math.round((Date.now() - (session.startedAt || Date.now())) / 1000));
+      const avgSec = (elapsedSec / Math.max(1, total - skipped)).toFixed(1);
+      const comboInfo = session.bestCombo >= 2 ? ` • Best Combo: x${session.bestCombo}` : "";
+      document.getElementById("summarySubtitle").textContent = `Hasil ${session.title}`;
+      document.getElementById("summaryBigScore").textContent = `${pct}%`;
+      document.getElementById("summaryMessage").textContent =
+        (pct >= 80
+          ? "Mantap! Penguasaan materimu sangat kuat—lanjutkan ke level Hard atau Simulasi Ujian!"
+          : pct >= 60
+          ? "Bagus! Review soal yang salah di bawah agar pemahamanmu makin tajam."
+          : "Terus semangat! Semua soal salah sudah tersimpan di Bank Kesalahan untuk diulang.") + comboInfo;
+      document.getElementById("summaryStatsGrid").innerHTML = `
+        <div class="stat-card"><span class="stat-label">Jawaban Benar</span><span class="stat-value" style="color:var(--emerald);">${correct}</span><span class="stat-sub">dari ${total} soal</span></div>
+        <div class="stat-card"><span class="stat-label">Jawaban Salah</span><span class="stat-value" style="color:var(--rose);">${wrong}</span><span class="stat-sub">Tersimpan di Bank Salah</span></div>
+        <div class="stat-card"><span class="stat-label">Kecepatan Rata-rata</span><span class="stat-value" style="color:var(--amber);">${avgSec}s</span><span class="stat-sub">per soal (Target EPT: ≤35s)</span></div>
+        <div class="stat-card"><span class="stat-label">Akurasi Sesi</span><span class="stat-value" style="color:var(--primary);">${pct}%</span><span class="stat-sub">${session.title}</span></div>
+      `;
+    }
+
+    renderSummaryReview(false);
+    showView("summary");
+    const targetScore = (state.goals && state.goals.targetScore) || 550;
+    if ((isExam && state.exams[0] && state.exams[0].total >= targetScore) || (!isExam && pct >= 80)) {
+      launchConfetti();
+    }
+  }
+
+  function renderSummaryReview(onlyWrong) {
+    if (!session) return;
+    const letters = ["A", "B", "C", "D"];
+    const items = session.questions
+      .map((q, idx) => ({ q, idx, chosen: session.answers[idx] }))
+      .filter((x) => !onlyWrong || x.chosen !== x.q.answer);
+
+    const box = document.getElementById("summaryReviewList");
+    if (!items.length) {
+      box.innerHTML = `<p style="color:var(--emerald); font-weight:600; padding:12px 0;">🎉 Sempurna! Tidak ada jawaban salah pada sesi ini.</p>`;
+      return;
+    }
+
+    box.innerHTML = items
+      .map(({ q, idx, chosen }) => {
+        const isOk = chosen === q.answer;
+        const qDisplay = q.section === "written" ? renderWrittenText(q.question, q.answer) : escapeHtml(q.question);
+        return `
+          <div class="guide-card" style="border-left:4px solid ${isOk ? "var(--emerald)" : "var(--rose)"};">
+            <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+              <div>
+                <span class="pill ${isOk ? "pill-emerald" : "pill-rose"}">#${idx + 1} ${isOk ? "Benar" : chosen === undefined ? "Kosong" : "Salah"}</span>
+                <span class="pill pill-violet">${escapeHtml(q.skill)}</span>
+              </div>
+              <span style="font-size:12px; color:var(--text-muted);">${q.id}</span>
+            </div>
+            <div style="font-weight:600; margin-bottom:8px; line-height:1.7;">${qDisplay}</div>
+            <div style="font-size:13.5px; margin-bottom:6px;">
+              ${chosen !== undefined && !isOk ? `<div style="color:var(--rose);">Jawabanmu: (${letters[chosen]}) ${escapeHtml(q.options[chosen])}</div>` : ""}
+              <div style="color:var(--emerald); font-weight:600;">Kunci Jawaban: (${letters[q.answer]}) ${escapeHtml(q.options[q.answer])}</div>
+            </div>
+            <div style="font-size:13px; color:var(--text-muted); background:var(--surface-2); padding:9px 12px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span>💡 ${escapeHtml(q.explanation)}</span>
+              ${(() => { const l = findLesson(q.section, q.skill); return l ? `<button class="btn btn-outline btn-sm open-lesson-btn" data-lid="${l.id}">📘 Materi</button>` : ""; })()}
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+    box.querySelectorAll(".open-lesson-btn").forEach((b) => {
+      b.addEventListener("click", () => openLessonModal(b.dataset.lid));
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 10. Anti-Repetition Diverse Sampler & Exam Builder (Full 140Q / Mini 35Q)
+  // --------------------------------------------------------------------------
+  function sampleDiverse(pool, count, { preferUnseen = true } = {}) {
+    if (!pool || !pool.length) return [];
+    const ordered = preferUnseen
+      ? [...shuffle(pool.filter((q) => !state.history[q.id])), ...shuffle(pool.filter((q) => state.history[q.id]))]
+      : shuffle(pool);
+
+    const picked = [];
+    const pickedIds = new Set();
+    const usedFamilies = new Set();
+    const skillCounts = {};
+
+    // Pass 1: Strictly at most ONE question per structural family (zero repetitive templates!)
+    for (const q of ordered) {
+      if (picked.length >= count) break;
+      const fam = q.family || q.id;
+      if (pickedIds.has(q.id) || usedFamilies.has(fam)) continue;
+      // Soft skill balancing when pool has many skills
+      const sk = q.skill || "other";
+      if ((skillCounts[sk] || 0) >= Math.max(4, Math.ceil(count / 4)) && ordered.length > count * 2) continue;
+      picked.push(q);
+      pickedIds.add(q.id);
+      usedFamilies.add(fam);
+      skillCounts[sk] = (skillCounts[sk] || 0) + 1;
+    }
+
+    // Pass 2: If still under count (e.g. user filtered 1 specific skill), allow more of that skill but still unique family
+    if (picked.length < count) {
+      for (const q of ordered) {
+        if (picked.length >= count) break;
+        const fam = q.family || q.id;
+        if (pickedIds.has(q.id) || usedFamilies.has(fam)) continue;
+        picked.push(q);
+        pickedIds.add(q.id);
+        usedFamilies.add(fam);
+      }
+    }
+
+    // Pass 3: Final fill only if requested count exceeds total unique families in filtered pool
+    if (picked.length < count) {
+      for (const q of ordered) {
+        if (picked.length >= count) break;
+        if (pickedIds.has(q.id)) continue;
+        picked.push(q);
+        pickedIds.add(q.id);
+      }
+    }
+    return picked;
+  }
+
+  function buildExamQuestions(s1Count, structCount, writtenCount, readCount) {
+    // Listening: mix diverse Part A (max 1 per family) + grouped Part B/C
+    const lisPartA = BANK.listening.filter((q) => !q.groupId);
+    const lisGroups = groupBy(BANK.listening.filter((q) => q.groupId), "groupId");
+    const chosenLis = [];
+    const targetA = Math.round(s1Count * 0.6);
+    chosenLis.push(...sampleDiverse(lisPartA, targetA));
+    for (const g of shuffle(Object.values(lisGroups))) {
+      if (chosenLis.length >= s1Count) break;
+      chosenLis.push(...g.slice(0, s1Count - chosenLis.length));
+    }
+
+    // Structure & Written Expression: strictly diverse families!
+    const chosenStruct = sampleDiverse(BANK.structure, structCount);
+    const chosenWritten = sampleDiverse(BANK.written, writtenCount);
+
+    // Reading: keep passages grouped, prioritizing rich curated passages + unseen passages
+    const readGroups = groupBy(BANK.reading, "passageId");
+    const allPassages = Object.entries(readGroups);
+    const curatedP = shuffle(allPassages.filter(([pid]) => parseInt(pid.replace("PAS-", ""), 10) <= 8));
+    const otherP = shuffle(allPassages.filter(([pid]) => parseInt(pid.replace("PAS-", ""), 10) > 8));
+    const chosenRead = [];
+    for (const [, g] of [...curatedP, ...otherP]) {
+      if (chosenRead.length >= readCount) break;
+      chosenRead.push(...g.slice(0, readCount - chosenRead.length));
+    }
+
+    return [...chosenLis, ...chosenStruct, ...chosenWritten, ...chosenRead];
+  }
+
+  // --------------------------------------------------------------------------
+  // 11. Mistakes, Bookmarks & Personal Notes View
+  // --------------------------------------------------------------------------
+  let mistakeTab = "mistakes";
+
+  function renderMistakesView() {
+    const noteIds = Object.keys(state.notes || {}).filter((id) => (state.notes[id] || "").trim().length > 0);
+    document.getElementById("tabMistakesCnt").textContent = state.mistakes.length;
+    document.getElementById("tabBookmarksCnt").textContent = state.bookmarks.length;
+    document.getElementById("tabNotesCnt").textContent = noteIds.length;
+    document.getElementById("drillAllMistakesBtn").disabled = state.mistakes.length === 0;
+    document.getElementById("drillAllBookmarksBtn").disabled = state.bookmarks.length === 0;
+
+    document.getElementById("tabMistakesBtn").className = `btn btn-sm ${mistakeTab === "mistakes" ? "btn-primary" : "btn-outline"}`;
+    document.getElementById("tabBookmarksBtn").className = `btn btn-sm ${mistakeTab === "bookmarks" ? "btn-primary" : "btn-outline"}`;
+    document.getElementById("tabNotesBtn").className = `btn btn-sm ${mistakeTab === "notes" ? "btn-primary" : "btn-outline"}`;
+
+    const query = (document.getElementById("mistakeSearch").value || "").trim().toLowerCase();
+    const idList = mistakeTab === "mistakes" ? state.mistakes : mistakeTab === "bookmarks" ? state.bookmarks : noteIds;
+    const qs = idList
+      .map((id) => Q_BY_ID[id])
+      .filter(Boolean)
+      .filter((q) => {
+        if (!query) return true;
+        const noteTxt = ((state.notes && state.notes[q.id]) || "").toLowerCase();
+        return (
+          q.question.toLowerCase().includes(query) ||
+          q.skill.toLowerCase().includes(query) ||
+          q.explanation.toLowerCase().includes(query) ||
+          noteTxt.includes(query)
+        );
+      });
+
+    const container = document.getElementById("mistakeListContainer");
+    if (!qs.length) {
+      const emptyMsg =
+        mistakeTab === "mistakes"
+          ? "Belum ada catatan kesalahan! Semua soal yang dijawab salah akan muncul otomatis di sini."
+          : mistakeTab === "bookmarks"
+          ? "Belum ada soal yang di-bookmark. Klik tombol ☆ Bookmark saat berlatih untuk menyimpan soal penting."
+          : "Belum ada catatan pribadi. Klik tombol 📝 Catatan saat mengerjakan soal untuk menyimpan trik pribadimu!";
+      container.innerHTML = `<div class="card"><p class="page-desc" style="text-align:center; padding:18px;">${emptyMsg}</p></div>`;
+      return;
+    }
+
+    const letters = ["A", "B", "C", "D"];
+    container.innerHTML = qs
+      .slice(0, 80)
+      .map((q) => {
+        const qDisplay = q.section === "written" ? renderWrittenText(q.question, q.answer) : escapeHtml(q.question);
+        const noteTxt = (state.notes && state.notes[q.id]) || "";
+        return `
+          <div class="guide-card">
+            <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+              <div>
+                <span class="pill pill-sky">${escapeHtml(q.part)}</span>
+                <span class="pill pill-violet">${escapeHtml(q.skill)}</span>
+              </div>
+              <button class="btn btn-ghost btn-sm remove-item-btn" data-id="${q.id}">✕ Hapus</button>
+            </div>
+            <div style="font-weight:600; margin-bottom:8px; line-height:1.7;">${qDisplay}</div>
+            <div style="color:var(--emerald); font-weight:600; font-size:13.5px; margin-bottom:6px;">
+              ✓ Kunci: (${letters[q.answer]}) ${escapeHtml(q.options[q.answer])}
+            </div>
+            ${noteTxt ? `<div style="font-size:13px; background:var(--amber-soft); border-left:3px solid var(--amber); padding:8px 11px; border-radius:6px; margin-bottom:6px;"><strong>📝 Catatanmu:</strong> ${escapeHtml(noteTxt)}</div>` : ""}
+            <div style="font-size:13px; color:var(--text-muted); background:var(--surface-2); padding:9px 12px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span>💡 ${escapeHtml(q.explanation)}</span>
+              ${(() => { const l = findLesson(q.section, q.skill); return l ? `<button class="btn btn-outline btn-sm open-lesson-btn" data-lid="${l.id}">📘 Materi</button>` : ""; })()}
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    container.querySelectorAll(".open-lesson-btn").forEach((b) => {
+      b.addEventListener("click", () => openLessonModal(b.dataset.lid));
+    });
+
+    container.querySelectorAll(".remove-item-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.id;
+        if (mistakeTab === "mistakes") {
+          state.mistakes = state.mistakes.filter((x) => x !== id);
+        } else if (mistakeTab === "bookmarks") {
+          state.bookmarks = state.bookmarks.filter((x) => x !== id);
+        } else if (state.notes) {
+          delete state.notes[id];
+        }
+        saveState();
+        renderMistakesView();
+      });
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 11B. 3D Flashcards (Spaced Repetition Engine)
+  // --------------------------------------------------------------------------
+  let fcDeck = [...FLASHCARDS];
+  let fcIndex = 0;
+
+  function rebuildFlashcardDeck() {
+    const cat = document.getElementById("fcCategorySelect").value;
+    const mastery = state.flashcards || {};
+    if (cat === "all") fcDeck = [...FLASHCARDS];
+    else if (cat === "unmastered") fcDeck = FLASHCARDS.filter((c) => mastery[c.id] !== "mastered");
+    else fcDeck = FLASHCARDS.filter((c) => c.category === cat);
+    fcIndex = 0;
+    renderFlashcard();
+  }
+
+  function renderFlashcard() {
+    const mastery = state.flashcards || {};
+    const masteredTotal = FLASHCARDS.filter((c) => mastery[c.id] === "mastered").length;
+    const pct = FLASHCARDS.length ? Math.round((masteredTotal / FLASHCARDS.length) * 100) : 0;
+    document.getElementById("fcMasteredPill").textContent = `✅ Hafal: ${masteredTotal} / ${FLASHCARDS.length}`;
+    document.getElementById("fcMasteryPct").textContent = `${pct}% dikuasai`;
+    document.getElementById("fcProgressBar").style.width = `${pct}%`;
+
+    const cardEl = document.getElementById("fcCard");
+    cardEl.classList.remove("flipped");
+
+    if (!fcDeck.length) {
+      document.getElementById("fcProgressLabel").textContent = "Semua kartu sudah hafal! 🎉";
+      document.getElementById("fcCatBadge").textContent = "Selesai";
+      document.getElementById("fcTerm").textContent = "Luar Biasa!";
+      document.getElementById("fcSynBadge").textContent = "100% Dikuasai";
+      document.getElementById("fcIndo").textContent = "Pilih kategori lain atau klik Acak Kartu untuk review ulang.";
+      document.getElementById("fcExample").textContent = "";
+      return;
+    }
+
+    if (fcIndex >= fcDeck.length) fcIndex = 0;
+    const c = fcDeck[fcIndex];
+    const st = mastery[c.id];
+    const stTag = st === "mastered" ? " • ✅ Hafal" : st === "again" ? " • 🔁 Review" : "";
+    document.getElementById("fcProgressLabel").textContent = `Kartu ${fcIndex + 1} / ${fcDeck.length}${stTag}`;
+    document.getElementById("fcCatBadge").textContent = c.category;
+    document.getElementById("fcTerm").textContent = c.term;
+    document.getElementById("fcSynBadge").textContent = `Sinonim: ${c.synonym}`;
+    document.getElementById("fcIndo").textContent = c.indo;
+    document.getElementById("fcExample").textContent = `"${c.example}"`;
+  }
+
+  function rateFlashcard(rating) {
+    if (!fcDeck.length) return;
+    const c = fcDeck[fcIndex];
+    if (!state.flashcards) state.flashcards = {};
+    state.flashcards[c.id] = rating;
+    saveState();
+
+    if (rating === "again") {
+      // Spaced repetition: re-insert card 3 positions ahead so user practices it again soon!
+      fcDeck.splice(fcIndex, 1);
+      const insertAt = Math.min(fcDeck.length, fcIndex + 3);
+      fcDeck.splice(insertAt, 0, c);
+      showToast("🔁 Kartu dijadwalkan ulang 3 giliran lagi", "coral");
+    } else {
+      if (rating === "mastered") showToast("✅ Kartu ditandai Hafal!");
+      fcIndex = (fcIndex + 1) % fcDeck.length;
+    }
+    renderFlashcard();
+  }
+
+  // --------------------------------------------------------------------------
+  // 11C. Complete Materi Renderer & Instant Lesson Modal
+  // --------------------------------------------------------------------------
+  function renderLessonCardHtml(les, idx, includeDrillBtn = true) {
+    const numPrefix = idx !== null ? `${idx + 1}. ` : "";
+    const skillStr = les.skills[0] || "all";
+    const cnt = (BANK[les.section] || []).filter((q) => les.skills.includes(q.skill)).length;
+    return `
+      <div class="rule-card">
+        <div class="rule-head">
+          <h4>${numPrefix}${escapeHtml(les.title)}</h4>
+          ${includeDrillBtn ? `<button class="btn btn-primary btn-sm dyn-drill-btn" data-sec="${les.section}" data-skills="${escapeHtml(les.skills.join("||"))}">🎯 Latih 10 Soal (${cnt} tersedia)</button>` : ""}
+        </div>
+        <p class="rule-simple"><strong>Inti mudahnya:</strong> ${escapeHtml(les.simple)}</p>
+        <div class="rule-formula">📐 ${escapeHtml(les.formula)}</div>
+        <div class="compare-grid">
+          <div class="cmp-box cmp-wrong">
+            <span class="cmp-label">❌ Jebakan Salah</span>
+            ${escapeHtml(les.wrong)}
+          </div>
+          <div class="cmp-box cmp-right">
+            <span class="cmp-label">✅ Jawaban Benar</span>
+            ${escapeHtml(les.right)}
+          </div>
+        </div>
+        <div class="rule-tip">💡 <strong>Trik Cepat Ujian:</strong> ${escapeHtml(les.tip)}</div>
+      </div>
+    `;
+  }
+
+  function wireDynamicDrillButtons(root) {
+    root.querySelectorAll(".dyn-drill-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sec = btn.dataset.sec;
+        const skillList = (btn.dataset.skills || "").split("||").filter(Boolean);
+        let pool = (BANK[sec] || []).filter((q) => !skillList.length || skillList.includes(q.skill));
+        if (!pool.length) pool = [...(BANK[sec] || [])];
+        let selected;
+        if (sec === "reading") {
+          const groups = shuffle(Object.values(groupBy(pool, "passageId")));
+          selected = groups[0] || [];
+        } else {
+          selected = sampleDiverse(pool, 10);
+        }
+        startSession({
+          title: `Latihan Materi: ${skillList[0] || sec.toUpperCase()}`,
+          mode: "practice",
+          questions: selected,
+          feedbackMode: "instant",
+          durationSeconds: 0,
+        });
+      });
+    });
+  }
+
+  function renderAllGuideLessons() {
+    const secs = ["structure", "written", "listening", "reading", "vocab"];
+    secs.forEach((sec) => {
+      const pane = document.getElementById(`gtab-${sec}`);
+      if (!pane) return;
+      const list = LESSONS.filter((l) => l.section === sec);
+      pane.innerHTML = list.map((les, i) => renderLessonCardHtml(les, i, true)).join("");
+      wireDynamicDrillButtons(pane);
+    });
+  }
+
+  function openLessonModal(lessonId) {
+    const les = LESSONS.find((l) => l.id === lessonId);
+    if (!les) return;
+    const secLabels = {
+      structure: "Materi Structure",
+      written: "Materi Written Expression",
+      listening: "Materi Listening",
+      reading: "Materi Reading Comprehension",
+      vocab: "Materi Academic Vocab & Idioms",
+    };
+    document.getElementById("lmSectionPill").textContent = secLabels[les.section] || "Materi EPT";
+    document.getElementById("lessonModalBody").innerHTML = renderLessonCardHtml(les, null, false);
+    document.getElementById("lessonModal").classList.remove("hidden");
+  }
+
+  function closeLessonModal() {
+    document.getElementById("lessonModal").classList.add("hidden");
+  }
+
+  // --------------------------------------------------------------------------
+  // 12. Helpers
+  // --------------------------------------------------------------------------
+  function shuffle(arr) {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function groupBy(arr, key) {
+    const map = {};
+    for (const item of arr) {
+      const k = item[key];
+      if (!map[k]) map[k] = [];
+      map[k].push(item);
+    }
+    return map;
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  // --------------------------------------------------------------------------
+  // 13. Event Wiring
+  // --------------------------------------------------------------------------
+  function initEvents() {
+    // Sidebar + Mobile Bottom Tab Bar nav
+    document.querySelectorAll(".nav-btn, .mob-nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (session && !session.finished && !document.getElementById("view-runner").classList.contains("hidden")) {
+          if (!confirm("Keluar dari sesi yang sedang berjalan?")) return;
+          clearInterval(timerInterval);
+          session = null;
+        }
+        showView(btn.dataset.view);
+      });
+    });
+
+    // Interactive Section Picker Tiles in Smart Practice
+    document.querySelectorAll(".sec-tile").forEach((tile) => {
+      tile.addEventListener("click", () => {
+        const val = tile.dataset.val;
+        document.querySelectorAll(".sec-tile").forEach((t) => t.classList.toggle("selected", t === tile));
+        const sel = document.getElementById("pracSection");
+        if (sel) {
+          sel.value = val;
+          populateSkillDropdown();
+          updatePracticeMatchCount();
+        }
+      });
+    });
+
+    // Theme toggle
+    document.getElementById("themeToggleBtn").addEventListener("click", () => {
+      applyTheme(state.theme === "dark" ? "light" : "dark");
+    });
+
+    // Backup / Restore JSON
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ept-master-backup-${todayKey()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("💾 Backup JSON berhasil diunduh!");
+    });
+
+    document.getElementById("importBtn").addEventListener("click", () => {
+      document.getElementById("importFileInput").click();
+    });
+
+    document.getElementById("importFileInput").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          state = Object.assign(defaultState(), parsed);
+          saveState();
+          applyTheme(state.theme);
+          renderDashboard();
+          alert("Progres berhasil dipulihkan!");
+        } catch {
+          alert("File JSON tidak valid.");
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    // Dashboard Quick Buttons
+    document.getElementById("dashStartSimBtn").addEventListener("click", () => showView("exam"));
+    const launchBoosterDrill = () => {
+      const boosterPool = [...BANK.structure, ...BANK.written].filter((q) => q.booster);
+      const selected = sampleDiverse(boosterPool, 25);
+      startSession({
+        title: "🚀 Paket Drill Khusus: 6 Pola Target 650+ (25 Soal)",
+        mode: "practice",
+        questions: selected,
+        feedbackMode: "instant",
+        durationSeconds: 0,
+      });
+    };
+    document.getElementById("dashBoosterBtn").addEventListener("click", launchBoosterDrill);
+    document.getElementById("guideBoosterDrillBtn").addEventListener("click", launchBoosterDrill);
+    document.getElementById("dashQuickDrillBtn").addEventListener("click", () => {
+      // Mix 4 Listening + 6 Structure + 5 Written + 5 Vocab — all strictly unique families!
+      const pool = [
+        ...sampleDiverse(BANK.listening.filter((q) => !q.groupId), 4),
+        ...sampleDiverse(BANK.structure, 6),
+        ...sampleDiverse(BANK.written, 5),
+        ...sampleDiverse(BANK.vocab, 5),
+      ];
+      startSession({ title: "Latihan Cepat Campuran (20 Soal)", mode: "practice", questions: shuffle(pool), feedbackMode: "instant", durationSeconds: 0 });
+    });
+
+    const launchWeakDrill = () => {
+      if (state.mistakes.length > 0) {
+        const qs = sampleDiverse(state.mistakes.map((id) => Q_BY_ID[id]).filter(Boolean), 25, { preferUnseen: false });
+        startSession({ title: "Drill Kelemahan & Soal Salah", mode: "practice", questions: qs, feedbackMode: "instant", durationSeconds: 0 });
+      } else {
+        const qs = sampleDiverse([...BANK.structure, ...BANK.written], 20);
+        startSession({ title: "Drill Structure & Written Expression", mode: "practice", questions: qs, feedbackMode: "instant", durationSeconds: 0 });
+      }
+    };
+    document.getElementById("dashWeakDrillBtn").addEventListener("click", launchWeakDrill);
+    document.getElementById("practiceWeakestBtn").addEventListener("click", launchWeakDrill);
+
+    // Practice Filter Controls
+    document.getElementById("pracSection").addEventListener("change", (e) => {
+      document.querySelectorAll(".sec-tile").forEach((t) => t.classList.toggle("selected", t.dataset.val === e.target.value));
+      populateSkillDropdown();
+      updatePracticeMatchCount();
+    });
+    ["pracSkill", "pracDiff", "pracStatus"].forEach((id) => {
+      document.getElementById(id).addEventListener("change", updatePracticeMatchCount);
+    });
+
+    document.getElementById("startPracticeBtn").addEventListener("click", () => {
+      const pool = getFilteredPracticePool();
+      const cnt = parseInt(document.getElementById("pracCount").value, 10) || 20;
+      const feedbackMode = document.getElementById("pracFeedback").value;
+      const secVal = document.getElementById("pracSection").value;
+      const secLabel = document.getElementById("pracSection").selectedOptions[0].textContent;
+      const statusVal = document.getElementById("pracStatus").value;
+      let selected;
+      if (secVal === "reading") {
+        const groups = groupBy(pool, "passageId");
+        const orderedP = shuffle(Object.values(groups));
+        selected = [];
+        for (const g of orderedP) {
+          if (selected.length >= cnt) break;
+          selected.push(...g.slice(0, cnt - selected.length));
+        }
+      } else {
+        selected = sampleDiverse(pool, cnt, { preferUnseen: statusVal === "unseen" });
+      }
+      startSession({
+        title: `Latihan: ${secLabel}`,
+        mode: "practice",
+        questions: selected,
+        feedbackMode,
+        durationSeconds: 0,
+      });
+    });
+
+    document.querySelectorAll(".quick-sec-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sec = btn.dataset.sec;
+        const cnt = sec === "reading" ? 16 : 20;
+        let selected;
+        if (sec === "reading") {
+          const groups = shuffle(Object.values(groupBy(BANK.reading, "passageId")));
+          selected = [];
+          for (const g of groups) {
+            if (selected.length >= cnt) break;
+            selected.push(...g.slice(0, cnt - selected.length));
+          }
+        } else {
+          selected = sampleDiverse(BANK[sec], cnt);
+        }
+        startSession({
+          title: `Latihan Cepat: ${sec.toUpperCase()}`,
+          mode: "practice",
+          questions: selected,
+          feedbackMode: "instant",
+          durationSeconds: 0,
+        });
+      });
+    });
+
+    // Exam Simulations
+    document.getElementById("startFullExamBtn").addEventListener("click", () => {
+      const qs = buildExamQuestions(50, 15, 25, 50);
+      startSession({
+        title: "Full EPT / TOEFL ITP Simulation (140 Soal)",
+        mode: "Full EPT",
+        questions: qs,
+        feedbackMode: "end",
+        durationSeconds: 115 * 60,
+      });
+    });
+
+    document.getElementById("startMiniExamBtn").addEventListener("click", () => {
+      const qs = buildExamQuestions(12, 5, 6, 12);
+      startSession({
+        title: "Mini EPT Simulation (35 Soal)",
+        mode: "Mini EPT",
+        questions: qs,
+        feedbackMode: "end",
+        durationSeconds: 30 * 60,
+      });
+    });
+
+    document.getElementById("startBlitzBtn").addEventListener("click", () => {
+      const qs = shuffle([
+        ...sampleDiverse(BANK.structure, 8),
+        ...sampleDiverse(BANK.written, 7),
+      ]);
+      startSession({
+        title: "🔥 Grammar Speed Blitz (15 Soal • 5 Menit)",
+        mode: "Speed Blitz",
+        questions: qs,
+        feedbackMode: "instant",
+        durationSeconds: 5 * 60,
+      });
+    });
+
+    // Dashboard Goal & Exam Countdown Controls
+    document.getElementById("goalScoreSelect").addEventListener("change", (e) => {
+      state.goals.targetScore = parseInt(e.target.value, 10) || 550;
+      saveState();
+      renderDashboard();
+    });
+    document.getElementById("goalDailySelect").addEventListener("change", (e) => {
+      state.goals.dailyTarget = parseInt(e.target.value, 10) || 30;
+      saveState();
+      renderDashboard();
+    });
+    document.getElementById("goalExamDate").addEventListener("change", (e) => {
+      state.goals.examDate = e.target.value || "";
+      saveState();
+      renderDashboard();
+    });
+
+    // Personal Note Toggle & Auto-Save
+    document.getElementById("noteToggleBtn").addEventListener("click", () => {
+      const box = document.getElementById("noteBox");
+      box.classList.toggle("hidden");
+      if (!box.classList.contains("hidden")) {
+        document.getElementById("noteTextarea").focus();
+      }
+    });
+    document.getElementById("noteTextarea").addEventListener("input", (e) => {
+      if (!session) return;
+      const q = session.questions[session.index];
+      if (!state.notes) state.notes = {};
+      const val = e.target.value.trim();
+      if (val) state.notes[q.id] = val;
+      else delete state.notes[q.id];
+      saveState();
+      document.getElementById("noteSavedStatus").textContent = "✓ Tersimpan";
+      const btn = document.getElementById("noteToggleBtn");
+      btn.textContent = val ? "📝 Catatan ✓" : "📝 Catatan";
+    });
+
+    // Notes Tab in Mistakes View
+    document.getElementById("tabNotesBtn").addEventListener("click", () => {
+      mistakeTab = "notes";
+      renderMistakesView();
+    });
+
+    // Flashcards SRS Controls
+    document.getElementById("fcCategorySelect").addEventListener("change", rebuildFlashcardDeck);
+    document.getElementById("fcCard").addEventListener("click", (e) => {
+      if (e.target.closest("#fcSpeakBtn")) return;
+      document.getElementById("fcCard").classList.toggle("flipped");
+    });
+    document.getElementById("fcSpeakBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!fcDeck.length) return;
+      const word = fcDeck[fcIndex].term.split("(")[0].trim();
+      audioEngine.playFallback([{ speaker: "Woman", text: word }], 0.95);
+    });
+    document.getElementById("fcRateAgain").addEventListener("click", () => rateFlashcard("again"));
+    document.getElementById("fcRateGood").addEventListener("click", () => rateFlashcard("good"));
+    document.getElementById("fcRateMaster").addEventListener("click", () => rateFlashcard("mastered"));
+    document.getElementById("fcShuffleBtn").addEventListener("click", () => {
+      fcDeck = shuffle(fcDeck);
+      fcIndex = 0;
+      renderFlashcard();
+    });
+
+    // Interactive Guide Tabs & Search Materi
+    document.querySelectorAll(".guide-tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.gtab;
+        document.getElementById("guideSearchInput").value = "";
+        document.getElementById("guideSearchResults").classList.add("hidden");
+        document.querySelectorAll(".guide-tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".guide-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `gtab-${target}`));
+      });
+    });
+
+    document.getElementById("guideSearchInput").addEventListener("input", (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      const resBox = document.getElementById("guideSearchResults");
+      if (!q) {
+        resBox.classList.add("hidden");
+        const activeTab = document.querySelector(".guide-tab-btn.active");
+        const target = activeTab ? activeTab.dataset.gtab : "zero";
+        document.querySelectorAll(".guide-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `gtab-${target}`));
+        return;
+      }
+      document.querySelectorAll(".guide-pane").forEach((p) => p.classList.add("hidden"));
+      const matches = LESSONS.filter(
+        (l) =>
+          l.title.toLowerCase().includes(q) ||
+          l.simple.toLowerCase().includes(q) ||
+          l.formula.toLowerCase().includes(q) ||
+          l.skills.some((s) => s.toLowerCase().includes(q))
+      );
+      resBox.classList.remove("hidden");
+      if (!matches.length) {
+        resBox.innerHTML = `<div class="card"><p class="page-desc" style="text-align:center;">Tidak ditemukan materi untuk "${escapeHtml(q)}".</p></div>`;
+      } else {
+        resBox.innerHTML = matches.map((les, i) => renderLessonCardHtml(les, i, true)).join("");
+        wireDynamicDrillButtons(resBox);
+      }
+    });
+
+    // Lesson Modal & Sync Modal close handlers
+    document.getElementById("closeLessonModalBtn").addEventListener("click", closeLessonModal);
+    document.getElementById("lessonModal").addEventListener("click", (e) => {
+      if (e.target.id === "lessonModal") closeLessonModal();
+    });
+
+    const syncModal = document.getElementById("syncModal");
+    const openSyncModal = () => {
+      const cfg = loadGistCfg();
+      document.getElementById("syncTokenInput").value = cfg.token || "";
+      document.getElementById("syncGistIdInput").value = cfg.gistId || "";
+      updateSyncIndicators(false);
+      syncModal.classList.remove("hidden");
+    };
+    const closeSyncModal = () => syncModal.classList.add("hidden");
+    document.getElementById("openSyncBtn").addEventListener("click", openSyncModal);
+    document.getElementById("closeSyncModalBtn").addEventListener("click", closeSyncModal);
+    syncModal.addEventListener("click", (e) => {
+      if (e.target === syncModal) closeSyncModal();
+    });
+    document.getElementById("syncNowBtn").addEventListener("click", async () => {
+      const tok = document.getElementById("syncTokenInput").value.trim();
+      const gid = document.getElementById("syncGistIdInput").value.trim();
+      const ok = await syncWithGist({ silent: false, tokenOverride: tok, gistIdOverride: gid });
+      if (ok) closeSyncModal();
+    });
+    document.getElementById("syncDisconnectBtn").addEventListener("click", () => {
+      if (!confirm("Putuskan Cloud Sync di perangkat ini? Data lokalmu tetap aman.")) return;
+      saveGistCfg({ token: "", gistId: "", lastSyncAt: "" });
+      document.getElementById("syncTokenInput").value = "";
+      document.getElementById("syncGistIdInput").value = "";
+      showToast("Cloud Sync diputuskan", "coral");
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        closeLessonModal();
+        closeSyncModal();
+      }
+    });
+
+    // Interactive Mini-Quizzes inside "Mulai Dari Nol" Guide Tab
+    document.querySelectorAll(".mini-quiz").forEach((box) => {
+      const correct = box.dataset.ans;
+      const exp = box.dataset.exp;
+      const resEl = box.nextElementSibling;
+      box.querySelectorAll(".mq-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const chosen = btn.dataset.choice;
+          box.querySelectorAll(".mq-btn").forEach((b) => {
+            b.classList.remove("btn-emerald", "btn-danger", "btn-outline");
+            if (b.dataset.choice === correct) b.classList.add("btn-emerald");
+            else if (b === btn && chosen !== correct) b.classList.add("btn-danger");
+            else b.classList.add("btn-outline");
+          });
+          if (resEl) {
+            resEl.innerHTML =
+              chosen === correct
+                ? `<span style="color:var(--emerald); font-weight:700;">✅ ${escapeHtml(exp)}</span>`
+                : `<span style="color:var(--rose); font-weight:700;">❌ Hampir! Jawaban yang tepat adalah ${correct}.</span> <span style="color:var(--text);">${escapeHtml(exp)}</span>`;
+          }
+        });
+      });
+    });
+
+    const begBtn = document.getElementById("startBeginnerEasyBtn");
+    if (begBtn) {
+      begBtn.addEventListener("click", () => {
+        const easyPool = [...BANK.structure, ...BANK.written].filter((q) => q.difficulty === "easy");
+        startSession({
+          title: "🌱 Latihan Pemula — Level Easy (10 Soal)",
+          mode: "practice",
+          questions: sampleDiverse(easyPool, 10),
+          feedbackMode: "instant",
+          durationSeconds: 0,
+        });
+      });
+    }
+
+    document.getElementById("testVoiceBtn").addEventListener("click", () => {
+      const sample = BANK.listening.find((q) => q.audioFile) || BANK.listening[0];
+      audioEngine.playItem(sample, 1.0);
+    });
+
+    // Runner Controls
+    document.getElementById("exitRunnerBtn").addEventListener("click", () => {
+      if (session && !session.finished && !confirm("Keluar dari sesi ini? Progres yang belum dinilai tidak akan dihitung sebagai simulasi.")) return;
+      clearInterval(timerInterval);
+      session = null;
+      showView("dashboard");
+    });
+
+    document.getElementById("finishSessionBtn").addEventListener("click", () => {
+      if (!session) return;
+      const unanswered = session.questions.length - Object.keys(session.answers).length;
+      if (unanswered > 0 && !confirm(`Masih ada ${unanswered} soal belum dijawab. Yakin ingin menyelesaikan dan menilai sekarang?`)) return;
+      finishSession();
+    });
+
+    document.getElementById("prevQBtn").addEventListener("click", () => {
+      if (session && session.index > 0) {
+        session.navDir = "prev";
+        session.index -= 1;
+        renderCurrentQuestion();
+      }
+    });
+
+    document.getElementById("nextQBtn").addEventListener("click", () => {
+      if (!session) return;
+      if (session.index < session.questions.length - 1) {
+        session.navDir = "next";
+        session.index += 1;
+        renderCurrentQuestion();
+      } else {
+        document.getElementById("finishSessionBtn").click();
+      }
+    });
+
+    // Smart Recommendation CTA
+    const recBtn = document.getElementById("recActionBtn");
+    if (recBtn) {
+      recBtn.addEventListener("click", () => {
+        if (typeof recActionHandler === "function") recActionHandler();
+      });
+    }
+
+    // Mobile Slide-Up Question Map Sheet
+    const mobSheet = document.getElementById("mobileNavSheet");
+    const openMobBtn = document.getElementById("openMobileMapBtn");
+    const closeMobBtn = document.getElementById("closeMobileMapBtn");
+    if (openMobBtn && mobSheet) {
+      openMobBtn.addEventListener("click", () => mobSheet.classList.remove("hidden"));
+    }
+    if (closeMobBtn && mobSheet) {
+      closeMobBtn.addEventListener("click", () => mobSheet.classList.add("hidden"));
+    }
+    if (mobSheet) {
+      mobSheet.addEventListener("click", (e) => {
+        if (e.target === mobSheet) mobSheet.classList.add("hidden");
+      });
+    }
+
+    // Touch Swipe Gestures (Left/Right) on Question Card & 3D Flashcards
+    function bindHorizontalSwipe(el, onSwipeLeft, onSwipeRight) {
+      if (!el) return;
+      let startX = 0, startY = 0;
+      el.addEventListener("touchstart", (e) => {
+        if (e.touches.length !== 1) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+      }, { passive: true });
+      el.addEventListener("touchend", (e) => {
+        if (!e.changedTouches.length) return;
+        const dx = e.changedTouches[0].clientX - startX;
+        const dy = e.changedTouches[0].clientY - startY;
+        if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          if (dx < 0) onSwipeLeft();
+          else onSwipeRight();
+        }
+      }, { passive: true });
+    }
+
+    bindHorizontalSwipe(
+      document.getElementById("questionCard"),
+      () => { if (session && session.index < session.questions.length - 1) document.getElementById("nextQBtn").click(); },
+      () => { if (session && session.index > 0) document.getElementById("prevQBtn").click(); }
+    );
+    bindHorizontalSwipe(
+      document.getElementById("fcCard"),
+      () => rateFlashcard("good"),
+      () => rateFlashcard("again")
+    );
+
+    document.getElementById("flagBtn").addEventListener("click", () => {
+      if (!session) return;
+      if (session.flags.has(session.index)) session.flags.delete(session.index);
+      else session.flags.add(session.index);
+      renderCurrentQuestion();
+    });
+
+    document.getElementById("bookmarkBtn").addEventListener("click", () => {
+      if (!session) return;
+      const q = session.questions[session.index];
+      if (state.bookmarks.includes(q.id)) {
+        state.bookmarks = state.bookmarks.filter((id) => id !== q.id);
+        showToast("Bookmark dihapus", "coral");
+      } else {
+        state.bookmarks.unshift(q.id);
+        showToast("⭐ Disimpan ke Bookmark!");
+      }
+      saveState();
+      renderCurrentQuestion();
+    });
+
+    // Audio Controls
+    document.getElementById("playAudioBtn").addEventListener("click", () => {
+      if (!session) return;
+      const q = session.questions[session.index];
+      const rate = document.getElementById("audioSpeed").value;
+      if (q) audioEngine.playItem(q, rate);
+    });
+    document.getElementById("stopAudioBtn").addEventListener("click", () => audioEngine.stop());
+    document.getElementById("audioSpeed").addEventListener("change", (e) => {
+      audioEngine.setRate(e.target.value);
+    });
+    document.getElementById("audioSeekBar").addEventListener("input", (e) => {
+      audioEngine.seek(parseFloat(e.target.value));
+    });
+    document.getElementById("toggleTranscriptBtn").addEventListener("click", () => {
+      const box = document.getElementById("transcriptBox");
+      const btn = document.getElementById("toggleTranscriptBtn");
+      const hidden = box.classList.toggle("hidden");
+      btn.textContent = hidden ? "📄 Lihat Transkrip" : "🙈 Sembunyikan Transkrip";
+    });
+
+    // Summary Review Filter
+    document.getElementById("filterReviewAll").addEventListener("click", () => renderSummaryReview(false));
+    document.getElementById("filterReviewWrong").addEventListener("click", () => renderSummaryReview(true));
+    document.getElementById("backToDashBtn").addEventListener("click", () => showView("dashboard"));
+
+    // Mistakes View
+    document.getElementById("tabMistakesBtn").addEventListener("click", () => {
+      mistakeTab = "mistakes";
+      renderMistakesView();
+    });
+    document.getElementById("tabBookmarksBtn").addEventListener("click", () => {
+      mistakeTab = "bookmarks";
+      renderMistakesView();
+    });
+    document.getElementById("mistakeSearch").addEventListener("input", renderMistakesView);
+    document.getElementById("drillAllMistakesBtn").addEventListener("click", () => {
+      const qs = shuffle(state.mistakes.map((id) => Q_BY_ID[id]).filter(Boolean));
+      startSession({ title: "Review Semua Soal Salah", mode: "practice", questions: qs, feedbackMode: "instant", durationSeconds: 0 });
+    });
+    document.getElementById("drillAllBookmarksBtn").addEventListener("click", () => {
+      const qs = shuffle(state.bookmarks.map((id) => Q_BY_ID[id]).filter(Boolean));
+      startSession({ title: "Latihan Soal Bookmark", mode: "practice", questions: qs, feedbackMode: "instant", durationSeconds: 0 });
+    });
+
+    // Keyboard Shortcuts in Runner & Flashcards
+    document.addEventListener("keydown", (e) => {
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+
+      // Flashcards shortcuts
+      if (!document.getElementById("view-flashcards").classList.contains("hidden")) {
+        if (e.code === "Space") {
+          e.preventDefault();
+          document.getElementById("fcCard").classList.toggle("flipped");
+        } else if (e.key === "1") rateFlashcard("again");
+        else if (e.key === "2") rateFlashcard("good");
+        else if (e.key === "3") rateFlashcard("mastered");
+        return;
+      }
+
+      if (!session || session.finished || document.getElementById("view-runner").classList.contains("hidden")) return;
+
+      const key = e.key.toLowerCase();
+      if (["a", "b", "c", "d"].includes(key)) {
+        selectOption("abcd".indexOf(key));
+      } else if (["1", "2", "3", "4"].includes(key)) {
+        selectOption(parseInt(key, 10) - 1);
+      } else if (e.key === "ArrowRight" || e.key === "Enter") {
+        e.preventDefault();
+        document.getElementById("nextQBtn").click();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        document.getElementById("prevQBtn").click();
+      } else if (key === "f") {
+        document.getElementById("flagBtn").click();
+      } else if (e.code === "Space") {
+        const q = session.questions[session.index];
+        if (q && q.section === "listening") {
+          e.preventDefault();
+          document.getElementById("playAudioBtn").click();
+        }
+      }
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 14. Boot
+  // --------------------------------------------------------------------------
+  function boot() {
+    applyTheme(state.theme || "light");
+    document.getElementById("cntListening").textContent = BANK.listening.length.toLocaleString("id-ID");
+    const cStr = document.getElementById("cntStruct");
+    if (cStr) cStr.textContent = BANK.structure.length.toLocaleString("id-ID");
+    document.getElementById("cntSwe").textContent = BANK.written.length.toLocaleString("id-ID");
+    const cRd = document.getElementById("cntRead");
+    if (cRd) cRd.textContent = BANK.reading.length.toLocaleString("id-ID");
+    document.getElementById("cntRdVoc").textContent = BANK.vocab.length.toLocaleString("id-ID");
+    populateSkillDropdown();
+    renderAllGuideLessons();
+    initEvents();
+    renderDashboard();
+    updateSyncIndicators(false);
+    // Auto-pull & merge silently on startup if Cloud Sync is connected
+    const cfg = loadGistCfg();
+    if (cfg.token && cfg.gistId) {
+      syncWithGist({ silent: true });
+    }
+  }
+
+  boot();
+})();

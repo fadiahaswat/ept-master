@@ -1,0 +1,7 @@
+# Exclude local Piper TTS build binaries & ONNX models (not needed for GitHub Pages!)
+scripts/_piper/
+*.tmp
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

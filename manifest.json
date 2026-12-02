@@ -1,0 +1,17 @@
+{
+  "name": "EPT Master 3000 — Persiapan EPT & TOEFL ITP",
+  "short_name": "EPT Master",
+  "description": "3.020+ soal EPT & TOEFL ITP terverifikasi dengan Audio Neural HD, Materi Lengkap, Flashcard 3D & Cloud Sync.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#faf8f4",
+  "theme_color": "#14181f",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
