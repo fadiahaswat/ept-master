@@ -901,7 +901,7 @@
 
     let pool = sec === "all" ? [...ALL_QUESTIONS] : [...(BANK[sec] || [])];
     if (skill !== "all") pool = pool.filter((q) => q.skill === skill);
-    if (diff !== "all") pool = pool.filter((q) => q.difficulty === diff);
+    if (diff !== "all" && diff !== "progressive") pool = pool.filter((q) => q.difficulty === diff);
 
     if (status === "mistakes") {
       const mset = new Set(state.mistakes);
@@ -921,6 +921,28 @@
     const pool = getFilteredPracticePool();
     document.getElementById("pracMatchCount").textContent = `Tersedia: ${pool.length.toLocaleString("id-ID")} soal cocok`;
     document.getElementById("startPracticeBtn").disabled = pool.length === 0;
+
+    // Show "Konsep Dasar Sebelum Mulai" brief whenever a specific topic or section is chosen
+    const briefEl = document.getElementById("pracConceptBrief");
+    if (briefEl) {
+      const sec = document.getElementById("pracSection").value;
+      const skill = document.getElementById("pracSkill").value;
+      const les = skill !== "all"
+        ? LESSONS.find((l) => (sec === "all" || l.section === sec) && l.skills.includes(skill))
+        : sec !== "all"
+        ? LESSONS.find((l) => l.section === sec)
+        : null;
+      if (les) {
+        briefEl.classList.remove("hidden");
+        briefEl.innerHTML = `
+          <div style="font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:var(--emerald); margin-bottom:4px;">📘 Konsep Dasar Sebelum Mulai — ${escapeHtml(les.title)}</div>
+          <div style="font-size:13.8px; font-weight:500; margin-bottom:6px;">${escapeHtml(les.simple)}</div>
+          <div style="font-size:13px; color:var(--text-2);"><strong>✅ Contoh Benar:</strong> ${escapeHtml(les.right)}</div>
+        `;
+      } else {
+        briefEl.classList.add("hidden");
+      }
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1090,6 +1112,18 @@
       .map((s) => `<div class="exp-step">${highlightExplanationText(s)}</div>`)
       .join("")}</div>`;
 
+    // Quick Tip & Similar Everyday Example from matched Lesson (guarantees beginner clarity on ALL 3,096 questions!)
+    const extraGuideHtml = les
+      ? `
+        <div class="exp-step" style="background:var(--amber-soft); border-color:rgba(217,119,6,0.28);">
+          <strong>⚡ Trik Cepat:</strong> ${escapeHtml(les.tip)}
+        </div>
+        <div class="exp-step" style="background:var(--emerald-soft); border-color:rgba(5,150,105,0.25);">
+          <strong>🎯 Contoh Serupa:</strong> ${escapeHtml(les.right)}
+        </div>
+      `
+      : "";
+
     // Visual Diagram (expandable)
     const nodes = getSkillDiagram(q);
     const diagHtml = `<div class="exp-diagram hidden" id="expDiagramBox">${nodes
@@ -1102,13 +1136,15 @@
       .join("")}</div>`;
 
     return `
-      <strong>${ok ? "✅ Tepat Sekali!" : "❌ Belum Tepat — Yuk Bedah Alasannya:"}</strong>
+      <strong>${ok ? "✅ Tepat Sekali!" : "❌ Belum Tepat — Yuk Bedah Pelan-Pelan:"}</strong>
       ${compareHtml}
       ${stepsHtml}
+      ${extraGuideHtml}
       ${diagHtml}
       <div class="exp-actions-row">
-        <button class="btn btn-outline btn-sm" id="toggleDiagBtn">🔍 Lihat Diagram Rumus</button>
-        ${les ? `<button class="btn btn-primary btn-sm open-lesson-btn" data-lid="${les.id}">📘 Materi: ${escapeHtml(les.title)}</button>` : ""}
+        <button class="btn btn-outline btn-sm" id="toggleDiagBtn">🔍 Diagram Rumus</button>
+        <button class="btn btn-coral btn-sm" id="practiceSimilarBtn">🔁 Latih 1 Soal Serupa</button>
+        ${les ? `<button class="btn btn-primary btn-sm open-lesson-btn" data-lid="${les.id}">📘 Materi Lengkap</button>` : ""}
       </div>
     `;
   }
@@ -1250,7 +1286,35 @@
       if (dbtn && dbox) {
         dbtn.addEventListener("click", () => {
           const hidden = dbox.classList.toggle("hidden");
-          dbtn.textContent = hidden ? "🔍 Lihat Diagram Rumus" : "🔼 Sembunyikan Diagram";
+          dbtn.textContent = hidden ? "🔍 Diagram Rumus" : "🔼 Sembunyikan Diagram";
+        });
+      }
+      const simBtn = expBox.querySelector("#practiceSimilarBtn");
+      if (simBtn) {
+        simBtn.addEventListener("click", () => {
+          const usedIds = new Set(session.questions.map((x) => x.id));
+          const candidates = (BANK[q.section] || []).filter((x) => x.skill === q.skill && !usedIds.has(x.id));
+          const nextSimilar = sampleDiverse(candidates, 1)[0];
+          if (!nextSimilar) {
+            showToast("Semua soal serupa sudah ada di sesi ini!", "coral");
+            return;
+          }
+          // Shift existing answers & flags after current index cleanly
+          const insertPos = session.index + 1;
+          session.questions.splice(insertPos, 0, nextSimilar);
+          const newAns = {};
+          for (const [k, v] of Object.entries(session.answers)) {
+            const ki = parseInt(k, 10);
+            newAns[ki >= insertPos ? ki + 1 : ki] = v;
+          }
+          session.answers = newAns;
+          const newFlags = new Set();
+          session.flags.forEach((fi) => newFlags.add(fi >= insertPos ? fi + 1 : fi));
+          session.flags = newFlags;
+          session.navDir = "next";
+          session.index = insertPos;
+          showToast(`🔁 Soal serupa (${q.skill}) ditambahkan!`);
+          renderCurrentQuestion();
         });
       }
     } else {
@@ -2014,6 +2078,10 @@
         }
       } else {
         selected = sampleDiverse(pool, cnt, { preferUnseen: statusVal === "unseen" });
+        if (document.getElementById("pracDiff").value === "progressive") {
+          const rank = { easy: 1, medium: 2, hard: 3 };
+          selected.sort((a, b) => (rank[a.difficulty] || 2) - (rank[b.difficulty] || 2));
+        }
       }
       startSession({
         title: `Latihan: ${secLabel}`,

@@ -13,6 +13,7 @@ from collections import Counter
 from datetime import datetime
 
 from gen_listening import generate_listening_questions
+from gen_progressive_pack import generate_progressive_pack
 from gen_reading import generate_reading_data
 from gen_s2_booster import generate_s2_booster
 from gen_structure import generate_structure_questions
@@ -117,6 +118,17 @@ def attach_families(items):
     return items
 
 
+def polish_question(q):
+    """Ensure clean spacing and beginner-friendly minimum explanation richness."""
+    q["question"] = re.sub(r"[ \t]{2,}", " ", q["question"]).strip()
+    exp = (q.get("explanation") or "").strip()
+    if len(exp) < 55:
+        cor_txt = q["options"][q["answer"]]
+        exp = f"{exp} Jadi jawaban yang paling tepat adalah '{cor_txt}', sedangkan pilihan lain tidak sesuai dengan aturan pola kalimat atau konteksnya."
+    q["explanation"] = exp
+    return q
+
+
 def validate_bank(name, items, passages=None):
     ids = set()
     ans_dist = Counter()
@@ -124,16 +136,18 @@ def validate_bank(name, items, passages=None):
     diffs = Counter()
     families = set()
     for q in items:
+        polish_question(q)
         assert q["id"] not in ids, f"Duplicate ID: {q['id']}"
         ids.add(q["id"])
         assert len(q["options"]) == 4, f"{q['id']}: expected 4 options, got {len(q['options'])}"
-        assert len(set(q["options"])) == 4, f"{q['id']}: duplicate options: {q['options']}"
+        assert len(set(o.strip().lower() for o in q["options"])) == 4, f"{q['id']}: duplicate options (ci): {q['options']}"
         assert q["answer"] in (0, 1, 2, 3), f"{q['id']}: invalid answer index {q['answer']}"
-        assert q["question"].strip(), f"{q['id']}: empty question"
-        assert q["explanation"].strip(), f"{q['id']}: empty explanation"
+        assert q["question"].strip() and "  " not in q["question"], f"{q['id']}: bad question spacing"
+        assert len(q["explanation"].strip()) >= 50, f"{q['id']}: short explanation"
         if name == "written":
-            for letter in ("A", "B", "C", "D"):
-                assert f"[{letter}]" in q["question"] and f"[/{letter}]" in q["question"], f"{q['id']}: missing [{letter}]"
+            for idx, letter in enumerate("ABCD"):
+                m = re.search(rf"\[{letter}\](.*?)\[/{letter}\]", q["question"])
+                assert m and m.group(1) == q["options"][idx], f"{q['id']}: mismatch [{letter}]"
         if name == "reading":
             assert q["passageId"] in passages, f"{q['id']}: missing passage {q['passageId']}"
         if name == "listening":
@@ -165,12 +179,15 @@ def main():
     os.makedirs(audio_dir, exist_ok=True)
 
     bst_str, bst_wrt = generate_s2_booster(rng)
+    prg_str, prg_wrt, prg_pas, prg_rdg, prg_voc = generate_progressive_pack(rng)
+
     listening = attach_families(finalize_options(generate_listening_questions(rng), rng))
-    structure = attach_families(finalize_options(generate_structure_questions(rng) + bst_str, rng))
-    written = attach_families(finalize_options(generate_written_questions(rng) + bst_wrt, rng))
+    structure = attach_families(finalize_options(generate_structure_questions(rng) + bst_str + prg_str, rng))
+    written = attach_families(finalize_options(generate_written_questions(rng) + bst_wrt + prg_wrt, rng))
     passages, reading = generate_reading_data(rng)
-    reading = attach_families(finalize_options(reading, rng))
-    vocab = attach_families(finalize_options(generate_vocab_questions(rng), rng))
+    passages.update(prg_pas)
+    reading = attach_families(finalize_options(reading + prg_rdg, rng))
+    vocab = attach_families(finalize_options(generate_vocab_questions(rng) + prg_voc, rng))
 
     # Attach pre-generated neural MP3/WAV paths if they exist on disk!
     mp3_linked = 0

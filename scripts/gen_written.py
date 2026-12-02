@@ -872,9 +872,15 @@ def generate_written_questions(rng: random.Random):
         ("The municipal planner collaborated", "closely with architects", "and", "he", "him"),
     ]
     for p1, p2, p3, bad_pr, good_pr in end_d_pronoun_obj:
+        p1_w = p1.split()[-1]
+        p1_lead = " ".join(p1.split()[:-1])
+        p2_w = p2.split()[-1]
+        p2_lead = " ".join(p2.split()[:-1])
+        p3_parts = p3.split()
+        p3_fmt = f"[C]{p3_parts[0]}[/C] {' '.join(p3_parts[1:])}" if len(p3_parts) > 1 else f"[C]{p3_parts[0]}[/C]"
         add(
             "Pronouns", "medium",
-            f"[A]{p1.split()[0]}[/A] {' '.join(p1.split()[1:])} [B]{p2.split()[0]}[/B] {' '.join(p2.split()[1:])} [C]{p3.split()[0]}[/C] {' '.join(p3.split()[1:])} [D]{bad_pr}[/D].",
+            f"{p1_lead} [A]{p1_w}[/A] {p2_lead} [B]{p2_w}[/B] {p3_fmt} [D]{bad_pr}[/D].",
             "D", good_pr,
             f"Sebagai objek kata kerja/preposisi, kata ganti harus berbentuk object pronoun '{good_pr}', bukan subject pronoun '{bad_pr}'.",
         )
@@ -897,9 +903,13 @@ def generate_written_questions(rng: random.Random):
         ("The satellite network boosted", "storm forecasting and", "data", "accurate", "accuracy"),
     ]
     for p1, p2, adj_ok, bad_w, good_n in end_d_noun_vs_adj:
+        p1_w = p1.split()[-1]
+        p1_lead = " ".join(p1.split()[:-1])
+        p2_w = p2.split()[-2] if p2.endswith(" and") else p2.split()[-1]
+        p2_fmt = p2.replace(p2_w, f"[B]{p2_w}[/B]", 1)
         add(
             "Word Form", "medium",
-            f"[A]{p1.split()[0]}[/A] {' '.join(p1.split()[1:])} [B]{p2.split()[0]}[/B] {' '.join(p2.split()[1:])} [C]{adj_ok}[/C] [D]{bad_w}[/D].",
+            f"{p1_lead} [A]{p1_w}[/A] {p2_fmt} [C]{adj_ok}[/C] [D]{bad_w}[/D].",
             "D", good_n,
             f"Setelah kata sifat '{adj_ok}' dan sejajar dengan nomina sebelumnya, dibutuhkan bentuk nomina '{good_n}', bukan '{bad_w}'.",
         )

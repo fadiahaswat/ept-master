@@ -329,7 +329,8 @@
             <div class="field">
               <label for="pracDiff">Tingkat Kesulitan</label>
               <select id="pracDiff">
-                <option value="all">Semua Level</option>
+                <option value="progressive" selected>📈 Bertahap: Easy → Medium → Hard (Rekomendasi!)</option>
+                <option value="all">Semua Level (Acak)</option>
                 <option value="easy">Easy (Pemula)</option>
                 <option value="medium">Medium (Standar EPT)</option>
                 <option value="hard">Hard (Target 650+)</option>
@@ -362,6 +363,9 @@
               </select>
             </div>
           </div>
+
+          <!-- Konsep Dasar Pre-Brief (auto-shown when user picks a specific topic) -->
+          <div class="rule-formula hidden" id="pracConceptBrief" style="margin-bottom:16px; background:var(--emerald-soft); border-left-color:var(--emerald);"></div>
 
           <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-top:8px; border-top:1px solid var(--border);">
             <span class="pill pill-emerald" id="pracMatchCount">Tersedia: 3.020 soal cocok</span>
