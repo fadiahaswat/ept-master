@@ -468,7 +468,7 @@
     },
     playFallback(lines, rate = 1.0) {
       if (!("speechSynthesis" in window)) {
-        alert("Audio tidak tersedia di browser ini. Anda tetap dapat membaca Transkrip.");
+        showToast("Audio tidak tersedia di browser ini. Kamu tetap bisa baca Transkrip.", "coral");
         return;
       }
       this.stop();
@@ -607,6 +607,37 @@
       item.style.transition = "all 0.2s ease";
       setTimeout(() => item.remove(), 220);
     }, 2400);
+  }
+
+  function askConfirm({ title = "Konfirmasi", message = "", okText = "Ya, Lanjutkan", cancelText = "Batal", okClass = "btn-coral" } = {}) {
+    return new Promise((resolve) => {
+      const existing = document.getElementById("customConfirmBackdrop");
+      if (existing) existing.remove();
+      const wrap = document.createElement("div");
+      wrap.id = "customConfirmBackdrop";
+      wrap.className = "modal-backdrop";
+      wrap.innerHTML = `
+        <div class="modal-card" style="max-width:420px; padding:22px 24px;">
+          <h3 style="font-size:18px; font-weight:800; margin-bottom:8px;">${escapeHtml(title)}</h3>
+          <p class="page-desc" style="margin-bottom:20px; line-height:1.6;">${escapeHtml(message)}</p>
+          <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" id="ccCancelBtn">${escapeHtml(cancelText)}</button>
+            <button type="button" class="btn ${okClass} btn-sm" id="ccOkBtn">${escapeHtml(okText)}</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(wrap);
+      const done = (val) => {
+        document.removeEventListener("keydown", onKey);
+        wrap.remove();
+        resolve(val);
+      };
+      const onKey = (e) => { if (e.key === "Escape") done(false); };
+      document.addEventListener("keydown", onKey);
+      wrap.addEventListener("click", (e) => { if (e.target === wrap) done(false); });
+      wrap.querySelector("#ccCancelBtn").addEventListener("click", () => done(false));
+      wrap.querySelector("#ccOkBtn").addEventListener("click", () => done(true));
+    });
   }
 
   function showView(name) {
@@ -1037,7 +1068,7 @@
 
   function startSession({ title, mode, questions, feedbackMode, durationSeconds }) {
     if (!questions || !questions.length) {
-      alert("Tidak ada soal yang cocok dengan filter tersebut.");
+      showToast("Tidak ada soal yang cocok dengan filter tersebut.", "coral");
       return;
     }
     clearInterval(timerInterval);
@@ -1267,19 +1298,47 @@
       return `Ingat bedanya: 'Because of' diikuti KATA BENDA saja, sedangkan 'Because' diikuti kalimat lengkap (Subjek + Kata Kerja).`;
     }
 
-    // 7. Generic word-level contrast for multi-word Structure options
-    const chToks = ch.split(/\s+/);
-    const okToks = ok.split(/\s+/);
-    if (chToks.length >= 2 && okToks.length >= 2) {
-      const okSet = new Set(okToks.map((w) => w.toLowerCase()));
-      const chSet = new Set(chToks.map((w) => w.toLowerCase()));
-      const extraInCh = chToks.filter((w) => !okSet.has(w.toLowerCase()));
-      const neededInOk = okToks.filter((w) => !chSet.has(w.toLowerCase()));
-      if (extraInCh.length && neededInOk.length && extraInCh.length <= 3 && neededInOk.length <= 3) {
-        return `Bandingkan bedanya: pilihanmu memakai '${extraInCh.join(" ")}', padahal struktur yang tepat membutuhkan '${neededInOk.join(" ")}'.`;
-      }
+    // 7. Present Continuous (is/are + V-ing) vs Present Perfect (has/have + V3)
+    const chIsCont = /\b(is|am|are)\s+\w+ing\b/.test(chL);
+    const okIsPresPerf = /\b(has|have)\s+(been\s+)?\w+/.test(okL);
+    if (chIsCont && okIsPresPerf) {
+      return `'is/are + V-ing' ('${ch}') hanya untuk kejadian yang sedang berlangsung sesaat sekarang. Karena kalimat ini menyatakan hal yang sudah berlangsung dari dulu sampai sekarang (biasanya ada penanda 'since / for / over the past / in recent years'), wajib pakai Present Perfect ('${ok}').`;
     }
 
+    // 8. Past Perfect (had + V3) vs Simple Past / Present Perfect
+    const okIsPastPerf = /\bhad\s+(been\s+)?\w+/.test(okL);
+    const chIsPastPerf = /\bhad\s+(been\s+)?\w+/.test(chL);
+    if (!chIsPastPerf && okIsPastPerf) {
+      return `Kenapa harus pakai 'had + V3' ('${ok}')? Karena kejadian ini SUDAH SELESAI lebih dulu sebelum waktu/kejadian lampau lainnya (cek penanda 'by + tahun lampau / before / by the time / already').`;
+    }
+
+    // 9. Conditional / Pengandaian (will vs would vs would have)
+    const chHasWill = /\bwill\b/.test(chL);
+    const okHasWouldHave = /\bwould\s+have\b/.test(okL);
+    const okHasWould = /\bwould\b/.test(okL) && !okHasWouldHave;
+    if (chHasWill && okHasWouldHave) {
+      return `'will' hanya untuk pengandaian nyata masa depan (If + V1). Karena klausa 'If'-nya memakai 'had + V3' (pengandaian masa lalu yang sudah lewat), pasangannya WAJIB 'would have + V3' ('${ok}').`;
+    }
+    if (chHasWill && okHasWould) {
+      return `'will' dipakai kalau klausa 'If' pakai V1 (present). Karena di sini pengandaian tidak nyata (If + V2 / were), pasangannya wajib 'would + V1' ('${ok}').`;
+    }
+    if (/\bwould\b/.test(chL) && !/\bwould\s+have\b/.test(chL) && okHasWouldHave) {
+      return `'would + V1' untuk pengandaian sekarang (Tipe 2). Karena klausa 'If'-nya memakai 'had + V3' (masa lalu / Tipe 3), pasangannya WAJIB 'would have + V3' ('${ok}').`;
+    }
+
+    // 10. Gerund (V-ing) vs Infinitive (to + V1)
+    const chIsToV = /^to\s+[a-z]+/.test(chL);
+    const okIsIng = /^[a-z]+ing\b/.test(okL);
+    const chIsIng = /^[a-z]+ing\b/.test(chL);
+    const okIsToV = /^to\s+[a-z]+/.test(okL);
+    if (chIsToV && okIsIng) {
+      return `Kata sebelum titik-titik (preposisi atau kata kerja khusus seperti avoid/postpone/consider/look forward to) WAJIB diikuti bentuk V-ing ('${ok}'), bukan 'to + V1' ('${ch}').`;
+    }
+    if (chIsIng && okIsToV) {
+      return `Kata kerja di depan titik-titik (seperti decide/aim/agree/require/allow) pasangannya WAJIB 'to + V1' ('${ok}'), bukan V-ing ('${ch}').`;
+    }
+
+    // No generic "you picked X instead of Y" filler — only return when we have a genuinely useful grammar reason!
     return "";
   }
 
@@ -2144,7 +2203,145 @@
     `;
   }
 
-  function renderFormulaVisual(formulaStr) {
+  // Beginner-friendly Pattern Cards with "When to Use + Rule + Concrete Example + Indonesian Meaning"
+  // for ALL 26 Structure (17) & Written Expression (9) lessons!
+  const LESSON_PATTERN_GUIDES = {
+    "LES-STR-01": [
+      { k: "Subjek 1 orang/benda (Tunggal)", r: "Verb + s / is / was / has", ex: "The report indicates a shift.", idn: "Laporan itu (1) menunjukkan perubahan." },
+      { k: "Subjek banyak (Jamak)", r: "Verb polos / are / were / have", ex: "The reports indicate a shift.", idn: "Laporan-laporan itu (banyak) menunjukkan perubahan." },
+      { k: "Setiap / Masing-masing (Every / Each)", r: "SELALU Tunggal (is / has / V+s)", ex: "Every student and teacher is ready.", idn: "Walau ada 'and', setiap/each tetap dianggap tunggal." },
+      { k: "The number of vs A number of", r: "The number = Tunggal | A number = Jamak", ex: "The number of cars is rising. / A number of cars are parked.", idn: "'Jumlahnya' (1 angka = is) vs 'Sejumlah/banyak' (= are)." },
+    ],
+    "LES-STR-02": [
+      { k: "Rumus Wajib Kalimat Utuh", r: "1 Subjek + 1 Kata Kerja Utama", ex: "Solar panels generate clean energy.", idn: "Harus ada pelaku (Solar panels) dan aksi (generate)." },
+      { k: "Jangan Dobel Subjek!", r: "Tanpa 'it / they' ulangan", ex: "Solar panels generate energy (BUKAN: Solar panels they generate).", idn: "Cukup sebut subjeknya sekali saja." },
+      { k: "Jangan V-ing Sendirian!", r: "V-ing butuh 'is/are/was/were'", ex: "The team is working (BUKAN: The team working).", idn: "V-ing tanpa to be bukan kata kerja utama." },
+    ],
+    "LES-STR-03": [
+      { k: "Penjelas di Tengah (Appositive)", r: "Subjek, [penjelas tanpa is/was], Verb", ex: "Jakarta, the capital of Indonesia, is busy.", idn: "Bagian di antara dua koma cuma keterangan tambahan." },
+      { k: "Penjelas di Awal Kalimat", r: "[Frasa Benda], Subjek + Verb", ex: "A skilled diplomat, she resolved the crisis.", idn: "Setelah koma wajib langsung Subjek aslinya." },
+    ],
+    "LES-STR-04": [
+      { k: "Makna Aktif ('yang me-...')", r: "Pakai V-ing", ex: "The man sitting there is my boss.", idn: "Pria yang duduk (melakukan sendiri) → sitting." },
+      { k: "Makna Pasif ('yang di-... oleh')", r: "Pakai V3", ex: "The letter written by Ana arrived today.", idn: "Surat yang ditulis (dikenai aksi) → written." },
+    ],
+    "LES-STR-05": [
+      { k: "Diikuti Benda Saja (Tanpa Verb)", r: "Despite / In spite of / Because of / During", ex: "Despite the heavy rain, the event went on.", idn: "'the heavy rain' cuma kata benda (tidak ada kata kerja)." },
+      { k: "Diikuti Kalimat Lengkap (Subjek + Verb)", r: "Although / Even though / Because / While", ex: "Although it rained heavily, the event went on.", idn: "'it rained' punya Subjek (it) + Verb (rained)." },
+    ],
+    "LES-STR-06": [
+      { k: "Untuk Orang (Pelaku vs Objek)", r: "who (+ Verb) | whom (+ Subjek + Verb)", ex: "The doctor who helped me / The doctor whom I met.", idn: "Pelaku pakai 'who', dikenai/objek pakai 'whom'." },
+      { k: "Kepemilikan ('yang ...-nya')", r: "whose + Kata Benda", ex: "The country whose economy grew fast.", idn: "Negara yang ekonominya tumbuh cepat." },
+      { k: "Benda vs Tempat", r: "which (benda / setelah in,of,to) | where (tempat)", ex: "The room in which we met / The room where we met.", idn: "Kalau ada 'in/at/to' di depannya, wajib 'which'!" },
+      { k: "Kalimat Tanya di Tengah", r: "Kata Tanya + Subjek + Verb (JANGAN dibalik)", ex: "I know where he lives (BUKAN: where does he live).", idn: "Karena kalimat pernyataan biasa, urutannya normal." },
+    ],
+    "LES-STR-07": [
+      { k: "Diawali Kata Negatif / Jarang", r: "Kata Negatif + Kata Bantu + Subjek + Verb", ex: "Rarely do they arrive late.", idn: "Jarang sekali mereka terlambat (urutan dibalik seperti kalimat tanya)." },
+      { k: "Pengandaian Tanpa 'If' (Masa Lalu)", r: "Had + Subjek + V3", ex: "Had she studied, she would have passed.", idn: "Pengganti 'If she had studied...' (seandainya dulu...)." },
+      { k: "Pengandaian Tanpa 'If' (Sekarang)", r: "Were + Subjek + to V1 / Sifat", ex: "Were I in charge, I would fix it.", idn: "Pengganti 'If I were in charge...' (andaikan aku...)." },
+      { k: "Pengandaian Tanpa 'If' (Masa Depan)", r: "Should + Subjek + V1", ex: "Should you need help, call me.", idn: "Pengganti 'If you should need help...' (jika nanti butuh...)." },
+    ],
+    "LES-STR-08": [
+      { k: "Daftar Berurutan (A, B, and C)", r: "Semua bentuk harus SETARA", ex: "She likes reading, writing, and swimming.", idn: "Kalau V-ing semua, belakangnya juga wajib V-ing." },
+      { k: "Pasangan Wajib (Jangan Tertukar!)", r: "both..and | either..or | neither..nor | not only..but also", ex: "Not only is it fast, but also affordable.", idn: "Hafalkan 4 pasangan tetap ini — sering dijebak di ujian." },
+    ],
+    "LES-STR-09": [
+      { k: "Makin ... Makin ... (Double Comparative)", r: "The + lebih ..., the + lebih ...", ex: "The higher we climb, the colder it gets.", idn: "Semakin tinggi kita naik, semakin dingin udaranya." },
+      { k: "2 Hal vs ≥3 Hal", r: "2 hal: lebih (-er/more) | ≥3 hal: paling (-est/most)", ex: "Of the two plans, this is the better one.", idn: "Cuma 2 pilihan → pakai 'better', bukan 'best'." },
+      { k: "Kata Ganti Pembanding", r: "Tunggal: that of | Jamak: those of", ex: "The climate of Bali is warmer than that of London.", idn: "'that of' menggantikan 'the climate of' (tunggal)." },
+    ],
+    "LES-STR-10": [
+      { k: "Kata Saran / Perintah / Penting", r: "recommend/insist/essential + that + S + V1 polos", ex: "They insisted that he attend the meeting.", idn: "Walau subjeknya 'he', tetap 'attend' (tanpa -s / -ed)!" },
+      { k: "Bentuk Negatif & Pasif Subjunctive", r: "not + V1 polos | be + V3", ex: "It is vital that the file be signed today.", idn: "Pasifnya langsung pakai 'be + V3' (bukan is/was)." },
+    ],
+    "LES-STR-11": [
+      { k: "Menyuruh ORANG (Aktif)", r: "have / make / let + ORANG + V1 polos", ex: "She had the assistant send the email.", idn: "Tanpa 'to' setelah have/make/let!" },
+      { k: "Membujuk ORANG (Get)", r: "get + ORANG + to V1", ex: "She got the assistant to send the email.", idn: "Khusus 'get' + orang wajib pakai 'to'." },
+      { k: "Menyuruh BENDA Dikerjakan (Pasif)", r: "have / get + BENDA + V3", ex: "I had my laptop repaired yesterday.", idn: "Laptop tidak memperbaiki sendiri → pakai V3 (repaired)." },
+    ],
+    "LES-STR-12": [
+      { k: "Wajib Diikuti V-ing (Gerund)", r: "avoid / postpone / consider / suggest + V-ing", ex: "They postponed signing the contract.", idn: "Kata kerja kelompok ini tidak boleh diikuti 'to V1'." },
+      { k: "Wajib Diikuti to + V1", r: "decide / agree / refuse / manage + to V1", ex: "He decided to accept the assignment.", idn: "Kata kerja kelompok ini pasangannya 'to + V1'." },
+      { k: "Setelah Preposisi (Jebakan 'to'!)", r: "in / by / of / look forward to / committed to + V-ing", ex: "We look forward to meeting you.", idn: "'to' di frasa ini adalah preposisi → wajib V-ing!" },
+    ],
+    "LES-STR-13": [
+      { k: "Tipe 1 — Mungkin Terjadi (Masa Depan)", r: "If + V1  →  will + V1", ex: "If it rains, we will cancel the trip.", idn: "Kalau hujan nanti, kita akan batalkan perjalanan." },
+      { k: "Tipe 2 — Berandai-andai Sekarang (Tidak Nyata)", r: "If + V2 / were  →  would + V1", ex: "If I were you, I would accept the job.", idn: "Andaikan aku jadi kamu sekarang, aku akan terima." },
+      { k: "Tipe 3 — Menyesali Masa Lalu (Sudah Lewat)", r: "If + had V3  →  would have + V3", ex: "If she had studied, she would have passed.", idn: "Seandainya dulu dia belajar, dia pasti sudah lulus." },
+      { k: "Kesimpulan / Penyesalan Lampau", r: "must / should + have + V3", ex: "You should have called me earlier.", idn: "Seharusnya tadi kamu meneleponku lebih awal." },
+    ],
+    "LES-STR-14": [
+      { k: "Kapan Pakai Pasif ('di-...')?", r: "Subjek Penerima + be (is/was/has been) + V3", ex: "The treaty was signed in 2024.", idn: "Perjanjian tidak menandatangani sendiri, tapi ditandatangani." },
+      { k: "Pasif dengan Modal (can/will/must)", r: "modal + be + V3", ex: "All forms must be submitted by Friday.", idn: "Semua formulir harus dikumpulkan sebelum Jumat." },
+    ],
+    "LES-STR-15": [
+      { k: "So ... that (Cuma Sifat / Banyak)", r: "so + Kata Sifat / many / much + that", ex: "The test was so hard that few passed.", idn: "Setelah 'so' langsung kata sifat (tanpa kata benda)." },
+      { k: "Such ... that (Ada Kata Bendanya)", r: "such + (a/an) + Sifat + Benda + that", ex: "It was such a hard test that few passed.", idn: "Ada kata benda ('a hard test') → wajib pakai 'such'." },
+      { k: "Too vs Enough", r: "too + Sifat + to V1 | Sifat + enough + to V1", ex: "Too cold to swim / Warm enough to swim.", idn: "'enough' ditaruh SETELAH kata sifat." },
+    ],
+    "LES-STR-16": [
+      { k: "Menjelaskan Kata Benda", r: "the / a + Kata Sifat (Adj) + Kata Benda (Noun)", ex: "A rapid expansion (BUKAN: a rapidly expansion).", idn: "Di depan kata benda selalu Kata Sifat, bukan -ly." },
+      { k: "Menjelaskan Kata Kerja / Kata Sifat", r: "Verb + Adverb (-ly) | Adverb (-ly) + Adj", ex: "She spoke clearly. / The soil is extremely fertile.", idn: "Untuk menjelaskan cara kerja atau tingkat sifat → pakai -ly." },
+    ],
+    "LES-STR-17": [
+      { k: "Pasangan WITH & ON", r: "consistent WITH | reliant / based ON", ex: "The policy is consistent with our goals.", idn: "Preposisi pasangan ini baku — tidak bisa diganti sembarangan." },
+      { k: "Pasangan IN & TO", r: "proficient / specialize IN | vulnerable / superior TO", ex: "Coastal towns are vulnerable to storms.", idn: "'superior/vulnerable' selalu pakai 'to' (bukan 'than/for')." },
+      { k: "Pasangan FOR, FROM, OF", r: "renowned FOR | abstain / stem FROM | consist OF", ex: "The committee consists of five members.", idn: "'consist of' = terdiri dari (aktif, tidak pernah pasif)." },
+    ],
+    "LES-WRT-01": [
+      { k: "Adverb (-ly) Salah Tempat", r: "Jangan taruh -ly di depan Kata Benda", ex: "A rapid growth (BUKAN: a rapidly growth).", idn: "Kata benda dijelaskan oleh Adjective (rapid), bukan -ly." },
+      { k: "Adjective Salah Tempat", r: "Menjelaskan Verb/Adj wajib pakai -ly", ex: "Extremely fertile (BUKAN: extreme fertile).", idn: "'fertile' itu kata sifat → penekannya pakai 'extremely'." },
+    ],
+    "LES-WRT-02": [
+      { k: "Modal + Verb Polos", r: "must / can / will + V1 (TANPA 'to')", ex: "Applicants must submit forms (BUKAN: must to submit).", idn: "Setelah modal tidak pernah ada kata 'to'." },
+      { k: "Pasif & Perfect Wajib V3", r: "be / has / have / had + V3 (BUKAN V2!)", ex: "The letter was written (BUKAN: was wrote).", idn: "Hati-hati V2 vs V3: wrote→written, began→begun, spoke→spoken." },
+    ],
+    "LES-WRT-03": [
+      { k: "Despite Tanpa 'of'", r: "Despite + Benda | In spite OF + Benda", ex: "Despite the delay (BUKAN: Despite of the delay).", idn: "'Despite' tidak pernah bergandengan dengan 'of'." },
+      { k: "Between vs Among & Different", r: "between (2 pihak) | among (≥3) | different FROM", ex: "Between Indonesia and Japan / Different from before.", idn: "Cek jumlah pihak dan pasangan 'different from'." },
+    ],
+    "LES-WRT-04": [
+      { k: "Subjek Tunggal Terjebak Jamak", r: "Each / Every / The number of → is / has / V+s", ex: "Each of the delegates has a badge.", idn: "Abaikan kata jamak setelah 'of' — lihat subjek depannya!" },
+      { k: "Subjek Jamak Terjebak Tunggal", r: "A number of / Both / Results → are / have / V polos", ex: "A number of issues remain unresolved.", idn: "'A number of' artinya 'banyak' → kata kerjanya jamak." },
+    ],
+    "LES-WRT-05": [
+      { k: "Daftar Tidak Setara", r: "Cek kata sebelum & sesudah 'and / or'", ex: "To plan, execute, and evaluate (BUKAN: evaluating).", idn: "Bentuk kata di kiri dan kanan 'and' wajib seragam." },
+      { k: "Pasangan Konektor Salah", r: "not only..BUT also | neither..NOR | both..AND", ex: "Neither rain nor wind (BUKAN: neither rain or wind).", idn: "Sering dijebak pakai 'or' untuk 'neither' atau 'and' untuk 'not only'." },
+    ],
+    "LES-WRT-06": [
+      { k: "Kata Benda Tak Bisa Dihitung (Uncountable)", r: "information, equipment, research, evidence (TANPA -s)", ex: "Much information (BUKAN: many informations).", idn: "Tidak boleh ditambah -s dan pasangannya much/little/less." },
+      { k: "Kata Benda Jamak (+ Angka)", r: "three years, five days + many / few / fewer", ex: "Fewer mistakes (BUKAN: less mistakes).", idn: "Benda yang bisa dihitung pakai many/few/fewer + -s." },
+    ],
+    "LES-WRT-07": [
+      { k: "Jangan Dobel Lebih/Paling!", r: "cheaper (BUKAN more cheaper) | highest (BUKAN most highest)", ex: "This route is shorter (BUKAN: more shorter).", idn: "Sudah ada -er/-est, jangan tambah more/most lagi." },
+      { k: "Artikel a vs an (Ikuti BUNYI, bukan huruf)", r: "an hour / honest | a university / European", ex: "An honest leader / A university degree.", idn: "'hour' dibaca 'auer' (vokal → an); 'university' dibaca 'yu-' (konsonan → a)." },
+    ],
+    "LES-WRT-08": [
+      { k: "Kesesuaian Kata Ganti", r: "Each state → its | People → their", ex: "Every country protects its borders (BUKAN: their).", idn: "Subjek tunggal ('every country') kata gantinya juga tunggal ('its')." },
+      { k: "Setelah Preposisi Pakai Objek", r: "to / for / between + me, him, her, us, them", ex: "Between you and me (BUKAN: between you and I).", idn: "Setelah preposisi wajib bentuk objek (me/him/us)." },
+    ],
+    "LES-WRT-09": [
+      { k: "Hindari Kata Boros (Redundancy)", r: "return (tanpa back) | repeat (tanpa again) | merge (tanpa together)", ex: "They returned to Jakarta (BUKAN: returned back).", idn: "'return' sudah berarti kembali — jangan tambah 'back' lagi." },
+      { k: "Kata Mirip Beda Makna", r: "affect (Verb) vs effect (Noun) | rise (naik) vs raise (menaikkan)", ex: "Prices rose sharply. / They raised the prices.", idn: "'rise' tidak butuh objek; 'raise' wajib ada objek yang dinaikkan." },
+    ],
+  };
+
+  function renderFormulaVisual(formulaStr, lessonId = "") {
+    const rich = lessonId && LESSON_PATTERN_GUIDES[lessonId];
+    if (rich && rich.length) {
+      return `<div class="pcard-grid">${rich
+        .map(
+          (p) => `
+          <div class="pcard">
+            <div class="pcard-k">${escapeHtml(p.k)}</div>
+            <div class="pcard-r">${escapeHtml(p.r)}</div>
+            <div class="pcard-ex">💬 ${escapeHtml(p.ex)}</div>
+            <div class="pcard-idn">${escapeHtml(p.idn)}</div>
+          </div>`
+        )
+        .join("")}</div>`;
+    }
+
     const parts = String(formulaStr || "")
       .split(/\s*\|\s*/)
       .map((s) => s.trim())
@@ -2183,8 +2380,8 @@
           </div>
           <p class="rule-simple"><strong>Inti mudahnya:</strong> ${escapeHtml(les.simple)}</p>
           <div class="rule-formula-wrap">
-            <div class="rf-label">📐 Pola Cepat</div>
-            ${renderFormulaVisual(les.formula)}
+            <div class="rf-label">📐 Pola Cepat &amp; Contoh Nyata</div>
+            ${renderFormulaVisual(les.formula, les.id)}
           </div>
           <div class="compare-grid">
             <div class="cmp-box cmp-wrong"><span class="cmp-label">❌ Jebakan Salah</span>${escapeHtml(les.wrong)}</div>
@@ -2221,8 +2418,8 @@
             </div>
           </div>
           <div class="iless-cheat hidden iless-tip-box">
-            <div class="rf-label">📐 Pola Cepat (Pilih Sesuai Kondisi)</div>
-            ${renderFormulaVisual(les.formula)}
+            <div class="rf-label">📐 Pola Cepat &amp; Contoh Nyata (Kapan Dipakai)</div>
+            ${renderFormulaVisual(les.formula, les.id)}
             <div class="rf-tip-row"><strong>💡 Trik:</strong> ${escapeHtml(les.tip)}</div>
           </div>
           <div class="iless-p-q"></div>
@@ -2697,9 +2894,17 @@
   function initEvents() {
     // Sidebar + Mobile Bottom Tab Bar nav
     document.querySelectorAll(".nav-btn, .mob-nav-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         if (session && !session.finished && !document.getElementById("view-runner").classList.contains("hidden")) {
-          if (!confirm("Keluar dari sesi yang sedang berjalan?")) return;
+          if (session.mode !== "practice") {
+            const ok = await askConfirm({
+              title: "Keluar dari Simulasi?",
+              message: "Simulasi yang belum diselesaikan tidak akan masuk ke riwayat skor.",
+              okText: "Ya, Keluar",
+              cancelText: "Lanjut Kerjakan",
+            });
+            if (!ok) return;
+          }
           clearInterval(timerInterval);
           session = null;
         }
@@ -2753,9 +2958,9 @@
           saveState();
           applyTheme(state.theme);
           renderDashboard();
-          alert("Progres berhasil dipulihkan!");
+          showToast("✅ Progres berhasil dipulihkan!");
         } catch {
-          alert("File JSON tidak valid.");
+          showToast("❌ File JSON tidak valid.", "coral");
         }
       };
       reader.readAsText(file);
@@ -3033,8 +3238,14 @@
       const ok = await syncWithGist({ silent: false, tokenOverride: tok, gistIdOverride: gid });
       if (ok) closeSyncModal();
     });
-    document.getElementById("syncDisconnectBtn").addEventListener("click", () => {
-      if (!confirm("Putuskan Cloud Sync di perangkat ini? Data lokalmu tetap aman.")) return;
+    document.getElementById("syncDisconnectBtn").addEventListener("click", async () => {
+      const ok = await askConfirm({
+        title: "Putuskan Cloud Sync?",
+        message: "Cloud Sync di perangkat ini akan diputuskan, tapi semua progres lokalmu tetap aman.",
+        okText: "Putuskan",
+        cancelText: "Batal",
+      });
+      if (!ok) return;
       saveGistCfg({ token: "", gistId: "", lastSyncAt: "" });
       document.getElementById("syncTokenInput").value = "";
       document.getElementById("syncGistIdInput").value = "";
@@ -3217,17 +3428,34 @@
     });
 
     // Runner Controls
-    document.getElementById("exitRunnerBtn").addEventListener("click", () => {
-      if (session && !session.finished && !confirm("Keluar dari sesi ini? Progres yang belum dinilai tidak akan dihitung sebagai simulasi.")) return;
+    document.getElementById("exitRunnerBtn").addEventListener("click", async () => {
+      if (session && !session.finished && session.mode !== "practice") {
+        const ok = await askConfirm({
+          title: "Keluar dari Simulasi?",
+          message: "Simulasi yang belum dinilai tidak akan dihitung ke dalam riwayat skor.",
+          okText: "Ya, Keluar",
+          cancelText: "Lanjut Kerjakan",
+        });
+        if (!ok) return;
+      }
       clearInterval(timerInterval);
       session = null;
       showView("dashboard");
     });
 
-    document.getElementById("finishSessionBtn").addEventListener("click", () => {
+    document.getElementById("finishSessionBtn").addEventListener("click", async () => {
       if (!session) return;
       const unanswered = session.questions.length - Object.keys(session.answers).length;
-      if (unanswered > 0 && !confirm(`Masih ada ${unanswered} soal belum dijawab. Yakin ingin menyelesaikan dan menilai sekarang?`)) return;
+      if (unanswered > 0) {
+        const ok = await askConfirm({
+          title: "Selesaikan & Nilai Sekarang?",
+          message: `Masih ada ${unanswered} soal yang belum dijawab. Yakin ingin mengakhiri sesi sekarang?`,
+          okText: "✓ Ya, Nilai Sekarang",
+          cancelText: "Kembali ke Soal",
+          okClass: "btn-emerald",
+        });
+        if (!ok) return;
+      }
       finishSession();
     });
 
