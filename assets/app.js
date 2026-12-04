@@ -1168,9 +1168,125 @@
     return safe;
   }
 
+  function diagnoseWrongChoice(q, chosen, letters) {
+    if (chosen === null || chosen === undefined || chosen === q.answer) return "";
+    const ch = String(q.options[chosen] || "").trim();
+    const ok = String(q.options[q.answer] || "").trim();
+    const chL = ch.toLowerCase();
+    const okL = ok.toLowerCase();
+    const sk = String(q.skill || "").toLowerCase();
+
+    // 1. Written Expression: user clicked a segment that is actually already correct
+    if (q.section === "written") {
+      const fixTxt = q.correction ? ` → seharusnya diganti menjadi '${q.correction}'` : "";
+      return `Bagian '${ch}' sebenarnya sudah benar. Kesalahannya ada di (${letters[q.answer]}) '${ok}'${fixTxt}.`;
+    }
+
+    // 2. Modal / do-did-does + wrong verb form (e.g., "could neighboring states resolved" vs "can neighboring states resolve")
+    const modalMatch = chL.match(/\b(can|could|will|would|shall|should|may|might|must|do|does|did)\b/);
+    if (modalMatch) {
+      const mod = modalMatch[1];
+      if (/\b(can|could|will|would|shall|should|may|might|must)\s+to\b/.test(chL)) {
+        return `Setelah kata bantu '${mod}', TIDAK BOLEH pakai 'to' — langsung kata kerja dasar polos!`;
+      }
+      const chWords = chL.split(/\s+/);
+      const okWords = okL.split(/\s+/);
+      const badEd = chWords.find((w) => /(ed|ing)$/.test(w) && okWords.some((ow) => w.startsWith(ow.slice(0, Math.max(3, ow.length - 1))) && ow !== w));
+      if (badEd) {
+        const goodV = okWords.find((ow) => badEd.startsWith(ow.slice(0, Math.max(3, ow.length - 1))) && ow !== badEd);
+        return `Urutannya mungkin sudah mirip, TAPI setelah kata bantu '${mod}', kata kerjanya WAJIB bentuk dasar polos ('${goodV}'), bukan '${badEd}'!`;
+      }
+    }
+
+    // 3. Same words, wrong word order (Inversion vs Indirect Question)
+    const normSort = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, "").split(/\s+/).filter(Boolean).sort().join(" ");
+    if (normSort(ch) === normSort(ok) && chL !== okL) {
+      if (sk.includes("invers")) {
+        return `Kata-katanya sudah pas, TAPI urutannya belum dibalik! Pindahkan kata bantu ke depan subjek (seperti kalimat tanya).`;
+      }
+      return `Kata-katanya sudah tepat, TAPI urutannya salah. Di tengah kalimat pernyataan, subjek harus tetap di depan kata kerja ('${ok}').`;
+    }
+
+    // 4. Singular vs Plural SVA mismatch
+    const plurals = new Set(["are", "were", "have", "have been", "do"]);
+    const singulars = new Set(["is", "was", "has", "has been", "does"]);
+    if (plurals.has(chL) && singulars.has(okL)) {
+      return `'${ch}' hanya untuk subjek JAMAK (banyak), padahal subjek asli kalimat ini dianggap TUNGGAL (1), jadi wajib pakai '${ok}'.`;
+    }
+    if (singulars.has(chL) && plurals.has(okL)) {
+      return `'${ch}' hanya untuk subjek TUNGGAL (1), padahal subjek asli kalimat ini JAMAK (lebih dari 1), jadi wajib pakai '${ok}'.`;
+    }
+
+    // 4.5. do/does/did vs to be (is/am/are/was/were) — VERY common beginner confusion!
+    const chHasDo = /\b(do|does|did)\b/.test(chL);
+    const okHasBe = /\b(is|am|are|was|were)\b/.test(okL);
+    const chHasBe = /\b(is|am|are|was|were)\b/.test(chL);
+    const okHasDo = /\b(do|does|did)\b/.test(okL);
+    if (chHasDo && okHasBe && !okHasDo) {
+      const doW = chL.match(/\b(do|does|did)\b/)[1];
+      const beW = okL.match(/\b(is|am|are|was|were)\b/)[1];
+      return `Kapan pakai '${doW}' vs '${beW}'? Kata bantu '${doW}' WAJIB ada kata kerja aksi (seperti appear, occur, show) di belakangnya. Karena di kalimat ini tidak ada kata kerja aksi (hanya kata sifat/benda/pasif), maka wajib pakai to be '${beW}'!`;
+    }
+    if (chHasBe && okHasDo && !okHasBe) {
+      const beW = chL.match(/\b(is|am|are|was|were)\b/)[1];
+      const doW = okL.match(/\b(do|does|did)\b/)[1];
+      return `Kapan pakai '${beW}' vs '${doW}'? Karena kalimat ini punya kata kerja aksi bentuk dasar (V1), kata bantu yang tepat adalah '${doW}', bukan to be '${beW}'!`;
+    }
+
+    // 4.6. has/have/had vs do/does/did
+    if (/\b(has|have|had)\b/.test(chL) && okHasDo && !/\b(has|have|had)\b/.test(okL)) {
+      return `'has/have/had' hanya berpasangan dengan V3 (bentuk ketiga), sedangkan untuk kata kerja dasar (V1) pasangannya adalah 'do/does/did'.`;
+    }
+    if (chHasDo && /\b(has|have|had)\b/.test(okL) && !okHasDo) {
+      return `'do/does/did' hanya berpasangan dengan V1 polos, sedangkan karena di kalimat ini ada V3 (bentuk ketiga), kata bantunya wajib 'has/have/had'.`;
+    }
+
+    // 4.7. Relative pronouns: who / whom / whose / which / where
+    const relMap = {
+      who: "'who' untuk ORANG sebagai pelaku (diikuti kata kerja)",
+      whom: "'whom' untuk ORANG sebagai objek (diikuti Subjek + Verb)",
+      whose: "'whose' untuk KEPEMILIKAN (selalu diikuti Kata Benda)",
+      which: "'which' untuk BENDA/HAL (juga wajib dipakai setelah preposisi in/of/to)",
+      where: "'where' untuk TEMPAT (tanpa preposisi in/at di depannya)",
+    };
+    const chRel = chL.match(/\b(who|whom|whose|which|where)\b/);
+    const okRel = okL.match(/\b(who|whom|whose|which|where)\b/);
+    if (chRel && okRel && chRel[1] !== okRel[1]) {
+      return `Beda pemakaiannya: ${relMap[chRel[1]]}, sedangkan ${relMap[okRel[1]]}.`;
+    }
+
+    // 5. Despite/In spite of vs Although/Even though
+    if ((/\b(despite|in spite of)\b/.test(chL) && /\b(although|though|even though)\b/.test(okL)) ||
+        (/\b(although|though|even though)\b/.test(chL) && /\b(despite|in spite of)\b/.test(okL))) {
+      return `Ingat bedanya: 'Despite / In spite of' hanya diikuti KATA BENDA, sedangkan 'Although / Even though' wajib diikuti Subjek + Kata Kerja.`;
+    }
+
+    // 6. Because vs Because of
+    if ((/\bbecause of\b/.test(chL) && /\bbecause\b/.test(okL) && !/\bbecause of\b/.test(okL)) ||
+        (/\bbecause\b/.test(chL) && !/\bbecause of\b/.test(chL) && /\bbecause of\b/.test(okL))) {
+      return `Ingat bedanya: 'Because of' diikuti KATA BENDA saja, sedangkan 'Because' diikuti kalimat lengkap (Subjek + Kata Kerja).`;
+    }
+
+    // 7. Generic word-level contrast for multi-word Structure options
+    const chToks = ch.split(/\s+/);
+    const okToks = ok.split(/\s+/);
+    if (chToks.length >= 2 && okToks.length >= 2) {
+      const okSet = new Set(okToks.map((w) => w.toLowerCase()));
+      const chSet = new Set(chToks.map((w) => w.toLowerCase()));
+      const extraInCh = chToks.filter((w) => !okSet.has(w.toLowerCase()));
+      const neededInOk = okToks.filter((w) => !chSet.has(w.toLowerCase()));
+      if (extraInCh.length && neededInOk.length && extraInCh.length <= 3 && neededInOk.length <= 3) {
+        return `Bandingkan bedanya: pilihanmu memakai '${extraInCh.join(" ")}', padahal struktur yang tepat membutuhkan '${neededInOk.join(" ")}'.`;
+      }
+    }
+
+    return "";
+  }
+
   function buildAnimatedExplanationHtml(q, chosen, letters) {
     const ok = chosen === q.answer;
     const les = findLesson(q.section, q.skill);
+    const whyWrong = !ok ? diagnoseWrongChoice(q, chosen, letters) : "";
 
     // Visual Comparison strip when user picked a different option
     const compareHtml = !ok
@@ -1179,6 +1295,7 @@
           <div class="exp-cmp-pill is-yours">❌ Pilihanmu: (${letters[chosen]}) ${escapeHtml(q.options[chosen])}</div>
           <div class="exp-cmp-pill is-key">✅ Kunci Benar: (${letters[q.answer]}) ${escapeHtml(q.options[q.answer])}</div>
         </div>
+        ${whyWrong ? `<div class="exp-why-wrong"><strong>🔍 Kenapa pilihanmu (${letters[chosen]}) salah?</strong> ${highlightExplanationText(whyWrong)}</div>` : ""}
       `
       : "";
 
@@ -1927,6 +2044,130 @@
   // --------------------------------------------------------------------------
   // 11C. Complete Materi Renderer & Instant Lesson Modal
   // --------------------------------------------------------------------------
+  function renderSingleInlineDiff(wStr, rStr) {
+    const cleanW = String(wStr || "").replace(/\[([^\]]+)\]/g, "$1").trim();
+    const cleanR = String(rStr || "").trim();
+    const wToks = cleanW.split(/\s+/).filter(Boolean);
+    const rToks = cleanR.split(/\s+/).filter(Boolean);
+    let pre = 0;
+    while (pre < wToks.length && pre < rToks.length && wToks[pre] === rToks[pre]) pre++;
+    let suf = 0;
+    while (
+      suf < wToks.length - pre &&
+      suf < rToks.length - pre &&
+      wToks[wToks.length - 1 - suf] === rToks[rToks.length - 1 - suf]
+    ) {
+      suf++;
+    }
+    const prefix = wToks.slice(0, pre).join(" ");
+    const delPart = wToks.slice(pre, wToks.length - suf).join(" ");
+    const insPart = rToks.slice(pre, rToks.length - suf).join(" ");
+    const suffix = suf > 0 ? wToks.slice(wToks.length - suf).join(" ") : "";
+
+    let mid = "";
+    if (delPart && insPart) {
+      mid = `<span class="diff-pair"><del class="diff-del">${escapeHtml(delPart)}</del><span class="diff-arr">→</span><ins class="diff-ins">${escapeHtml(insPart)}</ins></span>`;
+    } else if (delPart) {
+      mid = `<del class="diff-del" title="Hapus kata ini">${escapeHtml(delPart)}</del>`;
+    } else if (insPart) {
+      mid = `<ins class="diff-ins" title="Tambahkan kata ini">+ ${escapeHtml(insPart)}</ins>`;
+    }
+    return [prefix ? escapeHtml(prefix) : "", mid, suffix ? escapeHtml(suffix) : ""].filter(Boolean).join(" ");
+  }
+
+  function buildDiffItemFromQuestion(q) {
+    if (!q) return "";
+    const rawWhy = String(q.explanation || "").replace(/^(🎯|📐|✅)\s*/g, "").trim();
+    const shortWhy = rawWhy.length > 165 ? rawWhy.slice(0, 162).replace(/\s+\S*$/, "") + "…" : rawWhy;
+
+    if (q.section === "written") {
+      const letters = ["A", "B", "C", "D"];
+      const errLetter = letters[q.answer];
+      let html = escapeHtml(q.question || "");
+      html = html.replace(/\[(A|B|C|D)\](.*?)\[\/\1\]/g, (_, ltr, seg) => {
+        if (ltr === errLetter) {
+          const fix = q.correction ? `<span class="diff-arr">→</span><ins class="diff-ins">${escapeHtml(q.correction)}</ins>` : "";
+          return `<span class="diff-pair"><del class="diff-del">${seg}</del>${fix}</span>`;
+        }
+        return seg;
+      });
+      return `<div class="diff-item"><div class="diff-line">${html}</div>${shortWhy ? `<div class="diff-why">${highlightExplanationText(shortWhy)}</div>` : ""}</div>`;
+    }
+
+    // Structure: pick the closest plausible wrong option to contrast against the correct answer
+    const correctOpt = String(q.options[q.answer] || "").trim();
+    const wrongOpts = (q.options || []).filter((_, i) => i !== q.answer && q.options[i]);
+    const bestWrong = wrongOpts.sort((a, b) => Math.abs(a.length - correctOpt.length) - Math.abs(b.length - correctOpt.length))[0] || "";
+    const pairHtml = bestWrong
+      ? `<span class="diff-pair"><del class="diff-del">${escapeHtml(bestWrong)}</del><span class="diff-arr">→</span><ins class="diff-ins">${escapeHtml(correctOpt)}</ins></span>`
+      : `<ins class="diff-ins">${escapeHtml(correctOpt)}</ins>`;
+
+    const qText = escapeHtml(q.question || "").replace(/_{3,}/, pairHtml);
+    return `<div class="diff-item"><div class="diff-line">${qText}</div>${shortWhy ? `<div class="diff-why">${highlightExplanationText(shortWhy)}</div>` : ""}</div>`;
+  }
+
+  function renderInlineDiffSentence(wrongStr, rightStr, totalBankExamples = 0) {
+    let meaning = "";
+    let rMain = String(rightStr || "");
+    const mMatch = rMain.match(/\((Artinya:[^)]+)\)\s*$/i);
+    if (mMatch) {
+      meaning = mMatch[1].trim();
+      rMain = rMain.slice(0, mMatch.index).trim();
+    }
+    const wParts = String(wrongStr || "").split(/\s+\/\s+/).map((s) => s.trim()).filter(Boolean);
+    const rParts = rMain.split(/\s+\/\s+/).map((s) => s.trim()).filter(Boolean);
+
+    const rows = rParts.map((rp, i) => {
+      const wp = wParts[i];
+      if (!wp) return `<div class="diff-line">✅ ${escapeHtml(rp)}</div>`;
+      return `<div class="diff-line">${renderSingleInlineDiff(wp, rp)}</div>`;
+    });
+
+    const coreHtml = `<div class="diff-item is-core">${rows.join("")}${meaning ? `<div class="diff-meaning">${escapeHtml(meaning)}</div>` : ""}</div>`;
+    const totalAll = totalBankExamples + 1;
+    const expandCount = Math.min(20, totalAll);
+
+    return `
+      <div class="diff-box" data-core-html="${escapeHtml(coreHtml)}">
+        <div class="diff-head">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="diff-label" style="margin-bottom:0;">👀 Contoh Kata yang Dicoret &amp; Diganti</span>
+            <span class="pill pill-amber diff-count-pill">3 dari ${totalAll} contoh</span>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm diff-more-btn" type="button">🔄 3 Contoh Lain</button>
+            <button class="btn btn-ghost btn-sm diff-expand-btn" type="button">📋 Lihat ${expandCount} Contoh</button>
+          </div>
+        </div>
+        <div class="diff-list">${coreHtml}</div>
+      </div>
+    `;
+  }
+
+  function renderFormulaVisual(formulaStr) {
+    const parts = String(formulaStr || "")
+      .split(/\s*\|\s*/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!parts.length) return "";
+    const chips = parts
+      .map((item) => {
+        if (item.includes("→")) {
+          const [left, ...rest] = item.split("→");
+          const right = rest.join("→").trim();
+          return `<div class="fchip"><span class="fchip-k">${escapeHtml(left.trim())}</span><span class="fchip-arr">→</span><span class="fchip-v">${escapeHtml(right)}</span></div>`;
+        }
+        if (item.includes("=")) {
+          const [left, ...rest] = item.split("=");
+          const right = rest.join("=").trim();
+          return `<div class="fchip"><span class="fchip-k">${escapeHtml(left.trim())}</span><span class="fchip-arr">=</span><span class="fchip-v">${escapeHtml(right)}</span></div>`;
+        }
+        return `<div class="fchip"><span class="fchip-v">${escapeHtml(item)}</span></div>`;
+      })
+      .join("");
+    return `<div class="formula-grid">${chips}</div>`;
+  }
+
   function renderLessonCardHtml(les, idx, includeDrillBtn = true) {
     const numPrefix = idx !== null ? `${idx + 1}. ` : "";
     const pool = (BANK[les.section] || []).filter((q) => les.skills.includes(q.skill));
@@ -1941,7 +2182,10 @@
             ${includeDrillBtn ? `<button class="btn btn-primary btn-sm dyn-drill-btn" data-sec="${les.section}" data-skills="${escapeHtml(les.skills.join("||"))}">🎯 Latih 10 Soal (${cnt})</button>` : ""}
           </div>
           <p class="rule-simple"><strong>Inti mudahnya:</strong> ${escapeHtml(les.simple)}</p>
-          <div class="rule-formula">📐 ${escapeHtml(les.formula)}</div>
+          <div class="rule-formula-wrap">
+            <div class="rf-label">📐 Pola Cepat</div>
+            ${renderFormulaVisual(les.formula)}
+          </div>
           <div class="compare-grid">
             <div class="cmp-box cmp-wrong"><span class="cmp-label">❌ Jebakan Salah</span>${escapeHtml(les.wrong)}</div>
             <div class="cmp-box cmp-right"><span class="cmp-label">✅ Jawaban Benar</span>${escapeHtml(les.right)}</div>
@@ -1964,13 +2208,8 @@
 
         <p class="rule-simple" style="margin-bottom:8px;">${escapeHtml(les.simple)}</p>
 
-        <!-- Stage 1: Interactive Click-to-Transform Wrong -> Right Demo -->
-        <div class="iless-demo">
-          <div class="iless-sent state-wrong" data-wrong="${escapeHtml(les.wrong)}" data-right="${escapeHtml(les.right)}">
-            ❌ ${escapeHtml(les.wrong)}
-          </div>
-          <button class="btn btn-coral btn-sm iless-morph-btn">⚡ Klik untuk Perbaiki!</button>
-        </div>
+        <!-- Stage 1: Instant Inline Visual Diff (Dozens of Real Examples from Bank!) -->
+        ${renderInlineDiffSentence(les.wrong, les.right, cnt)}
 
         <!-- Stage 2: Embedded Live Practice Question right inside the card! -->
         <div class="iless-practice">
@@ -1981,9 +2220,10 @@
               <button class="btn btn-outline btn-sm iless-next-q">🔄 Soal Lain</button>
             </div>
           </div>
-          <div class="rule-tip hidden iless-tip-box" style="margin-top:0; margin-bottom:10px;">
-            <strong>📐 Rumus:</strong> ${escapeHtml(les.formula)}<br>
-            <strong>💡 Trik:</strong> ${escapeHtml(les.tip)}
+          <div class="iless-cheat hidden iless-tip-box">
+            <div class="rf-label">📐 Pola Cepat (Pilih Sesuai Kondisi)</div>
+            ${renderFormulaVisual(les.formula)}
+            <div class="rf-tip-row"><strong>💡 Trik:</strong> ${escapeHtml(les.tip)}</div>
           </div>
           <div class="iless-p-q"></div>
           <div class="iless-opts"></div>
@@ -1999,26 +2239,61 @@
     const pool = shuffle((BANK[sec] || []).filter((q) => skillList.includes(q.skill)));
     let pIdx = 0;
 
-    // 1. Live Before -> After Morph Button
-    const sentEl = card.querySelector(".iless-sent");
-    const morphBtn = card.querySelector(".iless-morph-btn");
-    let fixed = false;
-    if (morphBtn && sentEl) {
-      morphBtn.addEventListener("click", () => {
-        fixed = !fixed;
-        sfx.flip();
-        if (fixed) {
-          sentEl.className = "iless-sent state-right";
-          sentEl.textContent = `✅ ${sentEl.dataset.right}`;
-          morphBtn.textContent = "↩ Lihat Bentuk Salah";
-          morphBtn.className = "btn btn-emerald btn-sm iless-morph-btn";
+    // 1. Dozens of Real Inline-Diff Examples (Wrong -> Green Fix)
+    const diffBox = card.querySelector(".diff-box");
+    const diffList = card.querySelector(".diff-list");
+    const diffMoreBtn = card.querySelector(".diff-more-btn");
+    const diffExpandBtn = card.querySelector(".diff-expand-btn");
+    const diffCountPill = card.querySelector(".diff-count-pill");
+    if (diffBox && diffList) {
+      const coreItemHtml = diffList.innerHTML;
+      // Build diverse example order (different families first so user sees rich variety)
+      const exPool = sampleDiverse(pool, Math.min(pool.length, 40));
+      let exCursor = 0;
+      let expanded = false;
+      const totalAll = pool.length + 1;
+      const maxExpand = Math.min(20, totalAll);
+
+      const renderDiffBatch = () => {
+        if (expanded) {
+          const slice = exPool.slice(0, maxExpand - 1);
+          diffList.innerHTML = coreItemHtml + slice.map(buildDiffItemFromQuestion).join("");
+          diffList.classList.add("is-expanded");
+          if (diffCountPill) diffCountPill.textContent = `Menampilkan ${slice.length + 1} dari ${totalAll} contoh`;
+          if (diffExpandBtn) diffExpandBtn.textContent = "▲ Ringkas (3 Contoh)";
         } else {
-          sentEl.className = "iless-sent state-wrong";
-          sentEl.textContent = `❌ ${sentEl.dataset.wrong}`;
-          morphBtn.textContent = "⚡ Klik untuk Perbaiki!";
-          morphBtn.className = "btn btn-coral btn-sm iless-morph-btn";
+          const items = [];
+          if (exCursor === 0) {
+            items.push(coreItemHtml);
+            for (let i = 0; i < 2 && i < exPool.length; i++) items.push(buildDiffItemFromQuestion(exPool[i]));
+          } else {
+            for (let i = 0; i < 3 && exPool.length > 0; i++) {
+              items.push(buildDiffItemFromQuestion(exPool[(exCursor + i) % exPool.length]));
+            }
+          }
+          diffList.innerHTML = items.join("");
+          diffList.classList.remove("is-expanded");
+          if (diffCountPill) diffCountPill.textContent = `${items.length} dari ${totalAll} contoh`;
+          if (diffExpandBtn) diffExpandBtn.textContent = `📋 Lihat ${maxExpand} Contoh`;
         }
-      });
+      };
+
+      if (diffMoreBtn) {
+        diffMoreBtn.addEventListener("click", () => {
+          sfx.flip();
+          expanded = false;
+          exCursor = (exCursor + 3) % Math.max(1, exPool.length);
+          renderDiffBatch();
+        });
+      }
+      if (diffExpandBtn) {
+        diffExpandBtn.addEventListener("click", () => {
+          sfx.flip();
+          expanded = !expanded;
+          renderDiffBatch();
+        });
+      }
+      renderDiffBatch();
     }
 
     // 2. Collapsible Tip toggle
@@ -2065,7 +2340,11 @@
             fbEl.innerHTML = `<span style="color:var(--emerald); font-weight:700;">✅ Mantap, Benar!</span> ${highlightExplanationText(q.explanation)}`;
           } else {
             sfx.wrong();
-            fbEl.innerHTML = `<span style="color:var(--rose); font-weight:700;">❌ Jawaban benar: (${letters[q.answer]}) ${escapeHtml(q.options[q.answer])}.</span> ${highlightExplanationText(q.explanation)}`;
+            const whyWrong = diagnoseWrongChoice(q, chosen, letters);
+            const whyBox = whyWrong
+              ? `<div class="exp-why-wrong" style="margin-bottom:8px;"><strong>🔍 Kenapa pilihanmu (${letters[chosen]}) salah?</strong> ${highlightExplanationText(whyWrong)}</div>`
+              : "";
+            fbEl.innerHTML = `${whyBox}<div><span style="color:var(--emerald); font-weight:700;">✅ Jawaban benar: (${letters[q.answer]}) ${escapeHtml(q.options[q.answer])}.</span> ${highlightExplanationText(q.explanation)}</div>`;
           }
         });
       });
