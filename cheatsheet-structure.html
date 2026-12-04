@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Cheatsheet Structure &amp; Written Expression — EPT Master 2026</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 10mm 11mm;
+  }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  body {
+    font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+    color: #18181b;
+    background: #ffffff;
+    font-size: 9.2pt;
+    line-height: 1.42;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .page {
+    page-break-after: always;
+    break-after: page;
+  }
+  .page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  /* Editorial Header */
+  .hero {
+    background: #14181f;
+    color: #ffffff;
+    border-radius: 10px;
+    padding: 13px 16px;
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 4px solid #ff5a36;
+  }
+  .hero h1 {
+    font-size: 15.5pt;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin-bottom: 2px;
+  }
+  .hero p {
+    font-size: 8.6pt;
+    color: #cbd5e1;
+  }
+  .hero-badge {
+    background: #ff5a36;
+    color: #fff;
+    font-weight: 800;
+    font-size: 8pt;
+    padding: 5px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid #14181f;
+    padding-bottom: 4px;
+    margin-bottom: 9px;
+  }
+  .page-header h2 {
+    font-size: 11.5pt;
+    font-weight: 800;
+    color: #14181f;
+  }
+  .page-num {
+    font-size: 8pt;
+    font-weight: 700;
+    color: #64748b;
+    background: #f1f5f9;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  /* Quick Checklist Banner */
+  .checklist {
+    background: #fffbeb;
+    border: 1.5px solid #f59e0b;
+    border-left: 4px solid #d97706;
+    border-radius: 8px;
+    padding: 8px 11px;
+    margin-bottom: 10px;
+    font-size: 8.7pt;
+  }
+  .checklist strong {
+    color: #b45309;
+  }
+
+  /* Grid Layout */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .full {
+    margin-bottom: 8px;
+  }
+
+  /* Rule Card */
+  .card {
+    background: #fafaf9;
+    border: 1.2px solid #e4e4e7;
+    border-radius: 8px;
+    padding: 8.5px 10.5px;
+    break-inside: avoid;
+  }
+  .card.accent-blue {
+    border-top: 3px solid #2563eb;
+  }
+  .card.accent-coral {
+    border-top: 3px solid #ff5a36;
+  }
+  .card.accent-emerald {
+    border-top: 3px solid #059669;
+  }
+  .card.accent-violet {
+    border-top: 3px solid #7c3aed;
+  }
+  .card.accent-amber {
+    border-top: 3px solid #d97706;
+  }
+
+  .card-title {
+    font-size: 9.8pt;
+    font-weight: 800;
+    color: #14181f;
+    margin-bottom: 5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .tag {
+    font-size: 7pt;
+    font-weight: 800;
+    text-transform: uppercase;
+    padding: 1.5px 6px;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: #2563eb;
+    white-space: nowrap;
+  }
+  .tag.hot {
+    background: #fff1f2;
+    color: #e11d48;
+  }
+  .tag.tip {
+    background: #ecfdf5;
+    color: #059669;
+  }
+
+  .pts {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .pts li {
+    font-size: 8.7pt;
+    line-height: 1.38;
+  }
+  .k {
+    font-weight: 800;
+    color: #1e293b;
+  }
+  .pill {
+    display: inline-block;
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-weight: 800;
+    padding: 0.5px 5px;
+    border-radius: 4px;
+    font-size: 8.3pt;
+  }
+  .del {
+    background: #ffe4e6;
+    color: #be123c;
+    text-decoration: line-through;
+    padding: 0.5px 4px;
+    border-radius: 4px;
+    font-weight: 700;
+    font-size: 8.3pt;
+  }
+  .ins {
+    background: #d1fae5;
+    color: #047857;
+    padding: 0.5px 5px;
+    border-radius: 4px;
+    font-weight: 800;
+    font-size: 8.3pt;
+  }
+  .arr {
+    color: #64748b;
+    font-weight: 800;
+    margin: 0 2px;
+  }
+
+  .ex-box {
+    background: #ffffff;
+    border: 1px solid #e4e4e7;
+    border-radius: 6px;
+    padding: 5.5px 8px;
+    margin-top: 5px;
+    font-size: 8.4pt;
+    line-height: 1.45;
+  }
+  .ex-box div + div {
+    margin-top: 3px;
+    padding-top: 3px;
+    border-top: 1px dashed #e4e4e7;
+  }
+  .tip-line {
+    margin-top: 5px;
+    background: #fef3c7;
+    color: #78350f;
+    padding: 4.5px 7px;
+    border-radius: 5px;
+    font-size: 8.2pt;
+    font-weight: 600;
+  }
+
+  /* Compact Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8.4pt;
+    margin-top: 4px;
+    background: #ffffff;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  th {
+    background: #14181f;
+    color: #ffffff;
+    text-align: left;
+    padding: 5px 7px;
+    font-size: 8pt;
+    font-weight: 800;
+  }
+  td {
+    padding: 4.8px 7px;
+    border-bottom: 1px solid #e4e4e7;
+    vertical-align: top;
+    line-height: 1.38;
+  }
+  tr:nth-child(even) td {
+    background: #f8fafc;
+  }
+  tr:last-child td {
+    border-bottom: none;
+  }
+
+  .mini-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+    margin-top: 4px;
+  }
+  .mini-box {
+    background: #ffffff;
+    border: 1px solid #e4e4e7;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 8.2pt;
+  }
+  .mini-box h4 {
+    font-size: 8.4pt;
+    font-weight: 800;
+    color: #2563eb;
+    margin-bottom: 3px;
+  }
+
+  .footer-note {
+    margin-top: 8px;
+    text-align: center;
+    font-size: 7.8pt;
+    color: #64748b;
+  }
+</style>
+</head>
+<body>
+
+<!-- ============================ PAGE 1 ============================ -->
+<div class="page">
+  <div class="hero">
+    <div>
+      <h1>CHEATSHEET STRUCTURE &amp; WRITTEN EXPRESSION</h1>
+      <p>Panduan Kilat Bahasa Sehari-hari + Contoh Coret &amp; Ganti • Persiapan EPT / TOEFL ITP (CPNS 2026)</p>
+    </div>
+    <div class="hero-badge">SECTION 2 • TARGET 650+</div>
+  </div>
+
+  <div class="checklist">
+    <strong>⚡ CHECKLIST 10 DETIK SEBELUM PILIH JAWABAN:</strong>
+    (1) Cari <strong>Subjek Asli</strong> &amp; <strong>Kata Kerja Utama</strong> dulu — coret keterangan setelah <em>of / in / on / from / along with</em>!
+    (2) Cek <strong>Tunggal vs Jamak</strong>.
+    (3) Cek <strong>Awal Kalimat</strong> (ada <em>Never/Rarely/Only</em> → balik urutan!).
+    (4) Cek <strong>Konektor</strong> (diikuti benda atau kalimat?).
+    (5) Di Written Expression (A–D), curigai dulu: <strong>-ly / jenis kata, bentuk Verb, SVA, dan pasangan kata!</strong>
+  </div>
+
+  <div class="grid-2">
+    <!-- 1. SVA -->
+    <div class="card accent-coral">
+      <div class="card-title"><span>1. Subject–Verb Agreement (SVA)</span><span class="tag hot">Jebakan #1</span></div>
+      <ul class="pts">
+        <li><span class="k">Subjek Tunggal (1):</span> Verb pakai <span class="pill">+s / is / was / has / does</span></li>
+        <li><span class="k">Subjek Jamak (&gt;1):</span> Verb polos <span class="pill">are / were / have / do</span></li>
+        <li><span class="k">Coret Pengganggu:</span> Abaikan kata setelah <em>of, in, on, with, along with, as well as</em>!</li>
+        <li><span class="k">SELALU TUNGGAL:</span> <span class="pill">Every / Each</span> (walau ada <em>and</em>!), <span class="pill">The number of</span>, nama ilmu (<em>Economics, Physics</em>), negara (<em>The Philippines</em>), uang/jarak, &amp; subjek <em>V-ing / To-V1</em>.</li>
+        <li><span class="k">SELALU JAMAK:</span> <span class="pill">A number of</span> (= banyak), <span class="pill">Both</span>.</li>
+        <li><span class="k">Neither..nor / Not only..but also:</span> Ikuti subjek <strong>terdekat</strong>.</li>
+      </ul>
+      <div class="ex-box">
+        <div>The report (on tariffs) <span class="del">indicate</span><span class="arr">→</span><span class="ins">indicates</span> a shift.</div>
+        <div>Every diplomat and clerk <span class="del">were</span><span class="arr">→</span><span class="ins">is</span> required to attend.</div>
+        <div>The number of cars <span class="del">are</span><span class="arr">→</span><span class="ins">is</span> rising. / A number of cars <span class="del">is</span><span class="arr">→</span><span class="ins">are</span> parked.</div>
+      </div>
+    </div>
+
+    <!-- 2. Kalimat Utuh & Appositive -->
+    <div class="card accent-blue">
+      <div class="card-title"><span>2. Kalimat Utuh &amp; Appositive</span><span class="tag">Wajib Paham</span></div>
+      <ul class="pts">
+        <li><span class="k">Wajib Punya:</span> Tepat <strong>1 Subjek + 1 Kata Kerja Utama</strong>.</li>
+        <li><span class="k">Anti Dobel Subjek:</span> Jangan tambah <em>it / they</em> setelah subjek sudah disebut!</li>
+        <li><span class="k">Anti V-ing Sendirian:</span> <em>working / rising</em> tanpa <em>is/are/was/were</em> <strong>bukan</strong> kata kerja utama!</li>
+        <li><span class="k">Appositive (Antara 2 Koma):</span> Frasa penjelas benda — <strong>TIDAK BOLEH</strong> ada <em>is / was / which is</em> yang bikin dobel verb.</li>
+      </ul>
+      <div class="ex-box">
+        <div>Solar plants in Sumatra <span class="del">they</span> supply clean power.</div>
+        <div>Borobudur, <span class="del">is</span> the largest temple, was built in Java.</div>
+        <div><span class="del">Because a skilled diplomat</span><span class="arr">→</span><span class="ins">A skilled diplomat</span>, she solved it.</div>
+      </div>
+      <div class="tip-line">💡 Tutup bagian di antara 2 koma dengan jari → sisanya harus tetap Subjek + Verb utuh!</div>
+    </div>
+  </div>
+
+  <!-- Special Box: IS vs DOES vs HAS -->
+  <div class="card accent-emerald full">
+    <div class="card-title"><span>3. Beda Paling Dasar: Kapan Pakai IS / DOES / HAS?</span><span class="tag tip">Sering Tertukar!</span></div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:20%;">Kata Bantu</th>
+          <th style="width:36%;">Kapan Dipakai? (Cek Kata di Belakangnya!)</th>
+          <th style="width:44%;">Contoh Nyata</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>is / am / are<br>was / were</strong></td>
+          <td>Kalau <strong>TIDAK ADA kata kerja aksi V1</strong> — belakangnya cuma <strong>Kata Sifat</strong> (<em>evident, clear, ready</em>), <strong>Kata Benda</strong>, <strong>V-ing</strong>, atau <strong>Pasif V3</strong>.</td>
+          <td>Nowhere <span class="del">does</span><span class="arr">→</span><span class="ins">is</span> the impact <strong>more evident</strong>.<br><em>(evident = kata sifat, bukan kata kerja aksi!)</em></td>
+        </tr>
+        <tr>
+          <td><strong>do / does / did</strong></td>
+          <td><strong>WAJIB ada kata kerja aksi V1 polos</strong> di belakangnya (<em>appear, occur, happen, show, resolve</em>).</td>
+          <td>Nowhere <span class="del">is</span><span class="arr">→</span><span class="ins">does</span> the impact <strong>appear</strong> clearly.<br><em>(appear = kata kerja aksi V1!)</em></td>
+        </tr>
+        <tr>
+          <td><strong>has / have / had</strong></td>
+          <td>Berpasangan dengan <strong>V3</strong> (<em>risen, written, seen, been</em>) untuk menyatakan kejadian <strong>sudah / sejak dulu sampai sekarang</strong>.</td>
+          <td>Rarely <span class="del">did</span><span class="arr">→</span><span class="ins">have</span> diplomats <strong>encountered</strong> this.<br><em>(encountered = V3 → pasangannya have/has/had!)</em></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid-2">
+    <!-- 4. Participles -->
+    <div class="card accent-violet">
+      <div class="card-title"><span>4. Participle (V-ing vs V3)</span><span class="tag">Sering Keluar</span></div>
+      <ul class="pts">
+        <li><span class="k">Makna Aktif ("yang me-..."):</span> Pakai <span class="pill">V-ing</span></li>
+        <li><span class="k">Makna Pasif ("yang di-... oleh"):</span> Pakai <span class="pill">V3</span></li>
+        <li><span class="k">Di Awal Kalimat (Reduced Clause):</span> <em>Although / When / Once / Unless + V-ing (aktif) atau V3 (pasif)</em>. Subjek setelah koma harus cocok!</li>
+      </ul>
+      <div class="ex-box">
+        <div>The documents <span class="del">were reviewed</span><span class="arr">→</span><span class="ins">reviewed</span> by the officer must be signed.</div>
+        <div>Once <span class="del">extracting</span><span class="arr">→</span><span class="ins">extracted</span> from ore, aluminum is easy to recycle.</div>
+      </div>
+    </div>
+
+    <!-- 5. Word Form Basics -->
+    <div class="card accent-amber">
+      <div class="card-title"><span>5. Jenis Kata (Word Form)</span><span class="tag hot">Wajib Hafal</span></div>
+      <ul class="pts">
+        <li><span class="k">Di depan Kata Benda:</span> Wajib <strong>Adjective</strong> (bukan <em>-ly</em>).</li>
+        <li><span class="k">Menjelaskan Verb / Adjective:</span> Wajib <strong>Adverb (-ly)</strong>.</li>
+        <li><span class="k">Setelah <em>the / a / of / my</em>:</span> Cari <strong>Noun</strong> (<em>-tion, -ment, -ity, -ness</em>).</li>
+        <li><span class="k">Setelah <em>modal (can/must/will)</em>:</span> Wajib <strong>V1 polos</strong> (tanpa <em>to / -ed / -s</em>).</li>
+      </ul>
+      <div class="ex-box">
+        <div>Volcanic soil is <span class="del">extreme</span><span class="arr">→</span><span class="ins">extremely</span> fertile. <em>(Adv + Adj)</em></div>
+        <div>A <span class="del">rapidly</span><span class="arr">→</span><span class="ins">rapid</span> expansion occurred. <em>(Adj + Noun)</em></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ PAGE 2 ============================ -->
+<div class="page">
+  <div class="page-header">
+    <h2>BAGIAN 2: KONEKTOR, KLAUSA, INVERSI, PARALLEL &amp; PERBANDINGAN</h2>
+    <span class="page-num">Halaman 2 / 4</span>
+  </div>
+
+  <div class="grid-2">
+    <!-- 6. Preposisi vs Konjungsi -->
+    <div class="card accent-coral">
+      <div class="card-title"><span>6. Preposisi vs Konjungsi</span><span class="tag hot">Jebakan Klasik</span></div>
+      <ul class="pts">
+        <li><span class="k">Diikuti BENDA SAJA (tanpa Verb):</span><br><span class="pill">Despite</span> <span class="pill">In spite of</span> <span class="pill">Because of</span> <span class="pill">Due to</span> <span class="pill">During</span></li>
+        <li><span class="k">Diikuti KALIMAT (ada Subjek + Verb):</span><br><span class="pill">Although</span> <span class="pill">Even though</span> <span class="pill">Because</span> <span class="pill">Since</span> <span class="pill">While</span> <span class="pill">Unless</span></li>
+      </ul>
+      <div class="ex-box">
+        <div><span class="del">Despite of</span><span class="arr">→</span><span class="ins">Despite</span> the heavy rain, the summit continued.</div>
+        <div><span class="del">Although</span><span class="arr">→</span><span class="ins">Despite</span> the delay, everyone arrived safely.</div>
+        <div><span class="del">Because of</span><span class="arr">→</span><span class="ins">Because</span> the roads were flooded, flights stopped.</div>
+      </div>
+      <div class="tip-line">💡 Ingat: "Despite" TIDAK PERNAH pakai "of"! (Yang pakai "of" cuma "In spite of").</div>
+    </div>
+
+    <!-- 7. Noun & Adjective Clauses -->
+    <div class="card accent-blue">
+      <div class="card-title"><span>7. Who, Whom, Whose, Which, Where</span><span class="tag">Klausa</span></div>
+      <ul class="pts">
+        <li><span class="k">Orang (Pelaku):</span> <span class="pill">who</span> + Verb <em>(the doctor who helped me)</em></li>
+        <li><span class="k">Orang (Objek):</span> <span class="pill">whom</span> + Subjek + Verb <em>(the envoy whom I met)</em></li>
+        <li><span class="k">Kepemilikan ("yang...-nya"):</span> <span class="pill">whose</span> + Benda <em>(whose economy)</em></li>
+        <li><span class="k">Benda / Setelah Preposisi (in/of/to):</span> WAJIB <span class="pill">which</span> (bukan <em>that/where</em>)</li>
+        <li><span class="k">Tempat (tanpa in/at):</span> <span class="pill">where</span> <em>(the room where we met)</em></li>
+        <li><span class="k">Kalimat Tanya di Tengah:</span> <strong>JANGAN DIBALIK!</strong> <span class="pill">Kata Tanya + S + V</span></li>
+      </ul>
+      <div class="ex-box">
+        <div>Do you know when <span class="del">will the meeting</span><span class="arr">→</span><span class="ins">the meeting will</span> begin?</div>
+        <div>The city in <span class="del">where</span><span class="arr">→</span><span class="ins">which</span> the treaty was signed is historic.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 8. Inversi -->
+  <div class="card accent-violet full">
+    <div class="card-title"><span>8. Inversi (Urutan Kata Dibalik Seperti Kalimat Tanya)</span><span class="tag hot">Sering Salah di S2!</span></div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:27%;">Kapan Urutan Wajib Dibalik?</th>
+          <th style="width:31%;">Pola yang Benar</th>
+          <th style="width:42%;">Contoh Coret &amp; Ganti</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Diawali Kata Negatif / Jarang:</strong><br><em>Never, Rarely, Seldom, Not only, Little, Hardly, No sooner, Nowhere, Only through/after...</em></td>
+          <td><span class="pill">Kata Negatif + Kata Bantu + Subjek + V1 polos</span><br><em>(Setelah can/could/did/will → V1 polos!)</em></td>
+          <td>Rarely <span class="del">diplomats have</span><span class="arr">→</span><span class="ins">have diplomats</span> faced this.<br>Only via dialogue <span class="del">could states resolved</span><span class="arr">→</span><span class="ins">can states resolve</span> it.</td>
+        </tr>
+        <tr>
+          <td><strong>Pengandaian Tanpa "If" (Masa Lalu)</strong></td>
+          <td><span class="pill">Had + Subjek + V3</span> <em>(= If S had V3)</em></td>
+          <td><span class="del">If had she known</span><span class="arr">→</span><span class="ins">Had she known</span>, she would have helped.</td>
+        </tr>
+        <tr>
+          <td><strong>Pengandaian Tanpa "If" (Sekarang)</strong></td>
+          <td><span class="pill">Were + Subjek + to V1 / Sifat</span> <em>(= If S were)</em></td>
+          <td><span class="ins">Were</span> I in charge, I would revise the budget.</td>
+        </tr>
+        <tr>
+          <td><strong>Pengandaian Tanpa "If" (Masa Depan)</strong></td>
+          <td><span class="pill">Should + Subjek + V1</span> <em>(= If S should)</em></td>
+          <td><span class="ins">Should</span> you need help, contact the embassy.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid-2">
+    <!-- 9. Parallel Structure -->
+    <div class="card accent-emerald">
+      <div class="card-title"><span>9. Parallel Structure &amp; Pasangan Wajib</span><span class="tag tip">Mudah Dapat Poin</span></div>
+      <ul class="pts">
+        <li><span class="k">Daftar (A, B, and C):</span> Semua bentuk kata <strong>WAJIB SERAGAM</strong> (V1 semua, V-ing semua, atau Noun semua).</li>
+        <li><span class="k">4 Pasangan Tetap (Jangan Tertukar!):</span>
+          <div style="margin-top:3px;">
+            <span class="pill">both ... and</span> &nbsp;
+            <span class="pill">either ... or</span> &nbsp;
+            <span class="pill">neither ... nor</span> &nbsp;
+            <span class="pill">not only ... but also</span>
+          </div>
+        </li>
+      </ul>
+      <div class="ex-box">
+        <div>Aims to stabilize walls, repair roofs, and <span class="del">preserving</span><span class="arr">→</span><span class="ins">preserve</span> murals.</div>
+        <div>Neither the envoy <span class="del">or</span><span class="arr">→</span><span class="ins">nor</span> the minister attended.</div>
+        <div>Not only fast <span class="del">and also</span><span class="arr">→</span><span class="ins">but also</span> affordable.</div>
+      </div>
+    </div>
+
+    <!-- 10. Perbandingan -->
+    <div class="card accent-amber">
+      <div class="card-title"><span>10. Perbandingan (Comparatives)</span><span class="tag">Sering Keluar</span></div>
+      <ul class="pts">
+        <li><span class="k">Makin ... Makin ...:</span> <span class="pill">The + lebih ..., the + lebih ...</span></li>
+        <li><span class="k">2 Hal vs ≥3 Hal:</span> 2 hal pakai <strong>the + lebih</strong> (<em>the better</em>); ≥3 hal pakai <strong>the + paling</strong> (<em>the best</em>).</li>
+        <li><span class="k">Anti Dobel:</span> Jangan <em>more cheaper</em> / <em>most highest</em>!</li>
+        <li><span class="k">Bandingkan Benda Setara:</span> Tunggal → <span class="pill">that of</span> | Jamak → <span class="pill">those of</span>.</li>
+        <li><span class="k">Pasangan Baku:</span> <span class="pill">different FROM</span> (bukan <em>than</em>), <span class="pill">as ... as</span>, <span class="pill">more ... than</span>.</li>
+      </ul>
+      <div class="ex-box">
+        <div>The higher the altitude, <span class="del">lower</span><span class="arr">→</span><span class="ins">the lower</span> the pressure.</div>
+        <div>Bali's climate is warmer than <span class="del">London</span><span class="arr">→</span><span class="ins">that of London</span>.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ PAGE 3 ============================ -->
+<div class="page">
+  <div class="page-header">
+    <h2>BAGIAN 3: CONDITIONALS, TENSES, SUBJUNCTIVE, CAUSATIVE &amp; GERUND</h2>
+    <span class="page-num">Halaman 3 / 4</span>
+  </div>
+
+  <!-- 11. Conditionals -->
+  <div class="card accent-coral full">
+    <div class="card-title"><span>11. Conditional Sentences (Pengandaian) &amp; Modal Perfect</span><span class="tag hot">Wajib Kuasai</span></div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:22%;">Tipe &amp; Situasi</th>
+          <th style="width:28%;">Pasangan Rumus</th>
+          <th style="width:50%;">Contoh Kalimat + Arti</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Tipe 0</strong><br>Fakta ilmiah / selalu benar</td>
+          <td><span class="pill">If + V1</span> → <span class="pill">V1 (Present)</span></td>
+          <td>If you <strong>heat</strong> limestone, it <strong>decomposes</strong>.<br><em>(Kalau dipanaskan, batu kapur pasti terurai.)</em></td>
+        </tr>
+        <tr>
+          <td><strong>Tipe 1</strong><br>Mungkin terjadi nanti</td>
+          <td><span class="pill">If + V1</span> → <span class="pill">will + V1</span><br><em>(Jangan pakai will di If!)</em></td>
+          <td>If it <strong>rains</strong>, we <strong>will cancel</strong> the trip.<br><em>(Kalau hujan nanti, kita akan batalkan perjalanan.)</em></td>
+        </tr>
+        <tr>
+          <td><strong>Tipe 2</strong><br>Andai sekarang (tak nyata)</td>
+          <td><span class="pill">If + V2 / were</span> → <span class="pill">would + V1</span></td>
+          <td>If I <strong>were</strong> you, I <strong>would accept</strong> the job.<br><em>(Andaikan aku jadi kamu sekarang, aku akan terima.)</em></td>
+        </tr>
+        <tr>
+          <td><strong>Tipe 3</strong><br>Menyesali masa lalu</td>
+          <td><span class="pill">If + had V3</span> → <span class="pill">would have V3</span></td>
+          <td>If she <strong>had studied</strong>, she <strong>would have passed</strong>.<br><em>(Seandainya dulu belajar, dia pasti sudah lulus.)</em></td>
+        </tr>
+        <tr>
+          <td><strong>Mixed Conditional</strong><br>Sebab dulu → Akibat <em>today</em></td>
+          <td><span class="pill">If + had V3</span> → <span class="pill">would + V1 (today)</span></td>
+          <td>If it <strong>had not burned</strong>, we <strong>would know</strong> more <strong>today</strong>.<br><em>(Ada kata "today/now" → belakangnya pakai would + V1!)</em></td>
+        </tr>
+        <tr>
+          <td><strong>Modal Perfect</strong><br>Kesimpulan / sesal lampau</td>
+          <td><span class="pill">must / should / could + have + V3</span></td>
+          <td>You <strong>should have called</strong> me earlier.<br><em>(Seharusnya tadi kamu meneleponku lebih awal.)</em></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 12. Tenses Favorit EPT -->
+  <div class="card accent-blue full">
+    <div class="card-title"><span>12. 3 Tenses Paling Sering Diuji (Lihat Penanda Waktunya!)</span><span class="tag">Cek Time Signal</span></div>
+    <div class="mini-grid-3">
+      <div class="mini-box">
+        <h4>Present Continuous (is/are + V-ing)</h4>
+        <p><strong>Kapan:</strong> Sedang berlangsung sesaat <em>sekarang</em> (<em>now, currently, at present</em>).</p>
+        <p style="margin-top:3px;"><em>Prices <strong>are rising</strong> right now.</em></p>
+      </div>
+      <div class="mini-box">
+        <h4>Present Perfect (has/have + V3)</h4>
+        <p><strong>Kapan:</strong> Mulai dari dulu → sampai sekarang (<strong>since, for, over the past, in recent years, so far</strong>).</p>
+        <p style="margin-top:3px;"><em>Prices <span class="del">are rising</span><span class="arr">→</span><span class="ins">have risen</span> since 2020.</em></p>
+      </div>
+      <div class="mini-box">
+        <h4>Past Perfect (had + V3)</h4>
+        <p><strong>Kapan:</strong> Sudah selesai <em>lebih dulu</em> sebelum waktu lampau lain (<strong>by 1990, by the time, before + V2</strong>).</p>
+        <p style="margin-top:3px;"><em>By 1995, the pact <strong>had been signed</strong>.</em></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <!-- 13. Subjunctive -->
+    <div class="card accent-violet">
+      <div class="card-title"><span>13. Subjunctive (Saran / Perintah)</span><span class="tag hot">Trik 2 Detik</span></div>
+      <ul class="pts">
+        <li><span class="k">Pemicu:</span> <em>recommend, insist, demand, suggest, propose, urge, essential, vital, imperative</em> + <strong>that</strong>.</li>
+        <li><span class="k">Aturan Emas:</span> Setelah <em>that + Subjek</em>, kata kerjanya <strong>WAJIB V1 POLOS</strong> (tanpa <em>-s / -ed</em>), atau <span class="pill">be + V3</span> (pasif), atau <span class="pill">not + V1</span>!</li>
+      </ul>
+      <div class="ex-box">
+        <div>The panel insisted that he <span class="del">publishes</span><span class="arr">→</span><span class="ins">publish</span> the data.</div>
+        <div>It is vital that the file <span class="del">is signed</span><span class="arr">→</span><span class="ins">be signed</span> today.</div>
+      </div>
+    </div>
+
+    <!-- 14. Causative -->
+    <div class="card accent-emerald">
+      <div class="card-title"><span>14. Causative Verbs (Menyuruh)</span><span class="tag">3 Pola</span></div>
+      <ul class="pts">
+        <li><span class="k">have / make / let + ORANG:</span> <span class="pill">V1 polos</span> (tanpa <em>to</em>!)</li>
+        <li><span class="k">get + ORANG:</span> <span class="pill">to + V1</span> (khusus <em>get</em> pakai <em>to</em>)</li>
+        <li><span class="k">have / get + BENDA (Pasif):</span> <span class="pill">V3</span> (benda dikerjakan)</li>
+      </ul>
+      <div class="ex-box">
+        <div>She had a translator <span class="del">to render</span><span class="arr">→</span><span class="ins">render</span> the accord.</div>
+        <div>She got the assistant <span class="del">send</span><span class="arr">→</span><span class="ins">to send</span> the email.</div>
+        <div>I had all folders <span class="del">print</span><span class="arr">→</span><span class="ins">printed</span> yesterday.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <!-- 15. Gerund vs To-Infinitive -->
+    <div class="card accent-amber">
+      <div class="card-title"><span>15. Gerund (V-ing) vs To + V1</span><span class="tag">Jebakan "to"</span></div>
+      <ul class="pts">
+        <li><span class="k">Wajib V-ing:</span> <em>avoid, postpone, consider, suggest, enjoy, finish, deny, risk</em> + <span class="pill">V-ing</span>.</li>
+        <li><span class="k">Wajib to + V1:</span> <em>decide, agree, refuse, manage, aim, fail, promise</em> + <span class="pill">to V1</span>.</li>
+        <li><span class="k">Setelah Preposisi:</span> <em>in, by, of, from, without</em> + <span class="pill">V-ing</span> — TERMASUK frasa <span class="pill">look forward to / committed to / accustomed to / object to + V-ing</span>!</li>
+      </ul>
+      <div class="ex-box">
+        <div>We look forward to <span class="del">welcome</span><span class="arr">→</span><span class="ins">welcoming</span> the delegates.</div>
+        <div>They postponed <span class="del">to sign</span><span class="arr">→</span><span class="ins">signing</span> the agreement.</div>
+      </div>
+    </div>
+
+    <!-- 16. Passive & So/Such -->
+    <div class="card accent-blue">
+      <div class="card-title"><span>16. Pasif &amp; So...that vs Such...that</span><span class="tag">Cepat</span></div>
+      <ul class="pts">
+        <li><span class="k">Pasif ("di-..."):</span> <span class="pill">be (is/was/has been/must be) + V3</span>.</li>
+        <li><span class="k">So ... that:</span> <span class="pill">so + Sifat / many / much + that</span> (tanpa benda).</li>
+        <li><span class="k">Such ... that:</span> <span class="pill">such + (a/an) + Sifat + Benda + that</span>.</li>
+        <li><span class="k">Enough:</span> ditaruh <strong>SETELAH</strong> kata sifat (<em>warm enough</em>, bukan <em>enough warm</em>).</li>
+      </ul>
+      <div class="ex-box">
+        <div>It was <span class="del">so</span><span class="arr">→</span><span class="ins">such</span> a difficult test that few passed.</div>
+        <div>The hall is <span class="del">enough large</span><span class="arr">→</span><span class="ins">large enough</span> for 500 guests.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ PAGE 4 ============================ -->
+<div class="page">
+  <div class="page-header">
+    <h2>BAGIAN 4: 9 JEBAKAN WRITTEN EXPRESSION (A–D) &amp; DAFTAR WAJIB HAFAL</h2>
+    <span class="page-num">Halaman 4 / 4</span>
+  </div>
+
+  <div class="card accent-coral full">
+    <div class="card-title"><span>9 Jebakan Paling Sering Muncul di Written Expression (Cari Salah A–D)</span><span class="tag hot">40% Nilai Section 2!</span></div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:4%;">#</th>
+          <th style="width:24%;">Jenis Jebakan</th>
+          <th style="width:32%;">Cara Cepat Mendeteksinya</th>
+          <th style="width:40%;">Contoh Coret &amp; Ganti</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1</strong></td>
+          <td><strong>Word Form (-ly / Adj / Noun)</strong></td>
+          <td><em>-ly</em> tidak boleh di depan Benda; <em>Adj</em> tidak boleh menjelaskan Verb/Adj lain.</td>
+          <td>Soil is <span class="del">extreme</span><span class="arr">→</span><span class="ins">extremely</span> fertile. / A <span class="del">rapidly</span><span class="arr">→</span><span class="ins">rapid</span> rise.</td>
+        </tr>
+        <tr>
+          <td><strong>2</strong></td>
+          <td><strong>Bentuk Verb (Modal / V2 vs V3)</strong></td>
+          <td><em>Modal + V1 polos</em> (tanpa <em>to</em>); <em>be/have/has/had + V3</em> (bukan V2!).</td>
+          <td>Must <span class="del">to submit</span><span class="arr">→</span><span class="ins">submit</span>. / Was <span class="del">wrote</span><span class="arr">→</span><span class="ins">written</span>.</td>
+        </tr>
+        <tr>
+          <td><strong>3</strong></td>
+          <td><strong>Preposisi &amp; Konektor</strong></td>
+          <td><em>Despite</em> tanpa <em>of</em>; <em>between</em> (2) vs <em>among</em> (≥3); <em>different from</em>.</td>
+          <td><span class="del">Despite of</span><span class="arr">→</span><span class="ins">Despite</span> rain. / Different <span class="del">than</span><span class="arr">→</span><span class="ins">from</span> us.</td>
+        </tr>
+        <tr>
+          <td><strong>4</strong></td>
+          <td><strong>Tunggal vs Jamak (SVA)</strong></td>
+          <td>Cek <em>Each/Every/The number of</em> (tunggal) vs <em>A number of</em> (jamak).</td>
+          <td>Each of the students <span class="del">have</span><span class="arr">→</span><span class="ins">has</span> a card.</td>
+        </tr>
+        <tr>
+          <td><strong>5</strong></td>
+          <td><strong>Parallel Structure</strong></td>
+          <td>Bentuk kata di kiri &amp; kanan <em>and / or</em> harus sama; cek <em>neither..nor</em>.</td>
+          <td>To plan, execute, and <span class="del">evaluating</span><span class="arr">→</span><span class="ins">evaluate</span>.</td>
+        </tr>
+        <tr>
+          <td><strong>6</strong></td>
+          <td><strong>Uncountable &amp; Quantifier</strong></td>
+          <td><em>information, equipment, research, evidence</em> = <strong>TANPA -s</strong> + <em>much/less</em>.</td>
+          <td><span class="del">Many informations</span><span class="arr">→</span><span class="ins">Much information</span>. / <span class="del">Less</span><span class="arr">→</span><span class="ins">Fewer</span> errors.</td>
+        </tr>
+        <tr>
+          <td><strong>7</strong></td>
+          <td><strong>Double Comparative &amp; a/an</strong></td>
+          <td>Anti <em>more cheaper / most highest</em>; <em>a/an</em> ikut <strong>BUNYI</strong> (<em>an hour, a university</em>).</td>
+          <td><span class="del">More shorter</span><span class="arr">→</span><span class="ins">Shorter</span>. / <span class="del">A honest</span><span class="arr">→</span><span class="ins">An honest</span> man.</td>
+        </tr>
+        <tr>
+          <td><strong>8</strong></td>
+          <td><strong>Kata Ganti (Pronouns)</strong></td>
+          <td>Subjek tunggal → <em>its/his/her</em>; setelah preposisi (<em>to/between</em>) → <em>me/him/us</em>.</td>
+          <td>Every state guards <span class="del">their</span><span class="arr">→</span><span class="ins">its</span> border. / Between you and <span class="del">I</span><span class="arr">→</span><span class="ins">me</span>.</td>
+        </tr>
+        <tr>
+          <td><strong>9</strong></td>
+          <td><strong>Kata Boros &amp; Mirip Makna</strong></td>
+          <td><em>return</em> (tanpa <em>back</em>), <em>repeat</em> (tanpa <em>again</em>); <em>affect (V)</em> vs <em>effect (N)</em>.</td>
+          <td><span class="del">Return back</span><span class="arr">→</span><span class="ins">Return</span>. / <span class="del">Cooperate together</span><span class="arr">→</span><span class="ins">Cooperate</span>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid-2">
+    <!-- Daftar V3 Favorit -->
+    <div class="card accent-violet">
+      <div class="card-title"><span>📋 V2 vs V3 Tak Beraturan Favorit EPT</span><span class="tag">Wajib Hafal</span></div>
+      <table>
+        <thead><tr><th>V1</th><th>V2 (Lampau)</th><th>V3 (be/have + V3)</th></tr></thead>
+        <tbody>
+          <tr><td>begin</td><td>began</td><td><strong>begun</strong></td></tr>
+          <tr><td>write</td><td>wrote</td><td><strong>written</strong></td></tr>
+          <tr><td>speak</td><td>spoke</td><td><strong>spoken</strong></td></tr>
+          <tr><td>choose</td><td>chose</td><td><strong>chosen</strong></td></tr>
+          <tr><td>rise <em>(naik)</em></td><td>rose</td><td><strong>risen</strong></td></tr>
+          <tr><td>drive / take</td><td>drove / took</td><td><strong>driven / taken</strong></td></tr>
+          <tr><td>fall / know</td><td>fell / knew</td><td><strong>fallen / known</strong></td></tr>
+          <tr><td>swim / drink</td><td>swam / drank</td><td><strong>swum / drunk</strong></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Preposisi Baku & Kata Uncountable -->
+    <div class="card accent-emerald">
+      <div class="card-title"><span>📋 Preposisi Pasangan Baku (Collocations)</span><span class="tag tip">Hafalan Cepat</span></div>
+      <ul class="pts">
+        <li><span class="pill">WITH</span> consistent with, comply with, familiar with, cope with</li>
+        <li><span class="pill">ON</span> based on, reliant on, dependent on, focus on, insist on</li>
+        <li><span class="pill">IN</span> proficient in, specialize in, result in, participate in</li>
+        <li><span class="pill">TO</span> vulnerable to, superior to, accessible to, committed to, prior to</li>
+        <li><span class="pill">FROM</span> different from, abstain from, stem from, exempt from, prevent from</li>
+        <li><span class="pill">FOR / OF</span> renowned for, vital for, responsible for | consist of, capable of</li>
+      </ul>
+      <div class="tip-line">🚫 Uncountable (JANGAN pakai -s): <strong>information, advice, equipment, furniture, research, evidence, luggage, progress, homework, knowledge.</strong></div>
+    </div>
+  </div>
+
+  <!-- Kata Boros & Mirip -->
+  <div class="card accent-amber full">
+    <div class="card-title"><span>📋 Pasangan Kata Sering Tertukar &amp; Kata Boros (Redundancy)</span></div>
+    <div class="mini-grid-3">
+      <div class="mini-box">
+        <h4>Beda Makna (Jangan Tertukar!)</h4>
+        <p>• <strong>affect</strong> (Verb) vs <strong>effect</strong> (Noun)<br>• <strong>rise</strong> (naik sendiri) vs <strong>raise</strong> (+ objek)<br>• <strong>lie</strong> (berbaring) vs <strong>lay</strong> (meletakkan)<br>• <strong>accept</strong> (terima) vs <strong>except</strong> (kecuali)</p>
+      </div>
+      <div class="mini-box">
+        <h4>Countable vs Uncountable</h4>
+        <p>• <strong>many / few / fewer</strong> + Benda Jamak (+s)<br>• <strong>much / little / less</strong> + Uncountable<br>• <strong>another</strong> + Tunggal<br>• <strong>other</strong> + Jamak / Uncountable</p>
+      </div>
+      <div class="mini-box">
+        <h4>Kata Boros (Coret yang Merah!)</h4>
+        <p>• return <span class="del">back</span> &nbsp;• repeat <span class="del">again</span><br>• merge <span class="del">together</span> &nbsp;• sufficient <span class="del">enough</span><br>• <span class="del">brief</span> summary &nbsp;• <span class="del">new</span> innovation<br>• advance <span class="del">forward</span> &nbsp;• <span class="del">same</span> identical</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer-note">
+    EPT Master 3000 • Cheatsheet Structure &amp; Written Expression (4 Halaman A4 — Siap Cetak Bolak-Balik) • Semoga Lolos CPNS Kemlu 2026! 🎯
+  </div>
+</div>
+
+</body>
+</html>
