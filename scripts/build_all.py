@@ -12,6 +12,7 @@ import re
 from collections import Counter
 from datetime import datetime
 
+from gen_itp_authentic import generate_itp_authentic_pack
 from gen_listening import generate_listening_questions
 from gen_progressive_pack import generate_progressive_pack
 from gen_reading import generate_reading_data
@@ -180,13 +181,15 @@ def main():
 
     bst_str, bst_wrt = generate_s2_booster(rng)
     prg_str, prg_wrt, prg_pas, prg_rdg, prg_voc = generate_progressive_pack(rng)
+    itp_str, itp_wrt, itp_pas, itp_rdg = generate_itp_authentic_pack(rng)
 
     listening = attach_families(finalize_options(generate_listening_questions(rng), rng))
-    structure = attach_families(finalize_options(generate_structure_questions(rng) + bst_str + prg_str, rng))
-    written = attach_families(finalize_options(generate_written_questions(rng) + bst_wrt + prg_wrt, rng))
+    structure = attach_families(finalize_options(generate_structure_questions(rng) + bst_str + prg_str + itp_str, rng))
+    written = attach_families(finalize_options(generate_written_questions(rng) + bst_wrt + prg_wrt + itp_wrt, rng))
     passages, reading = generate_reading_data(rng)
     passages.update(prg_pas)
-    reading = attach_families(finalize_options(reading + prg_rdg, rng))
+    passages.update(itp_pas)
+    reading = attach_families(finalize_options(reading + prg_rdg + itp_rdg, rng))
     vocab = attach_families(finalize_options(generate_vocab_questions(rng) + prg_voc, rng))
 
     # Attach pre-generated neural MP3/WAV paths if they exist on disk!

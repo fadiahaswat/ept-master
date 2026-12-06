@@ -1926,8 +1926,8 @@
     // Reading: keep passages grouped, prioritizing rich curated passages + unseen passages
     const readGroups = groupBy(BANK.reading, "passageId");
     const allPassages = Object.entries(readGroups);
-    const curatedP = shuffle(allPassages.filter(([pid]) => parseInt(pid.replace("PAS-", ""), 10) <= 8));
-    const otherP = shuffle(allPassages.filter(([pid]) => parseInt(pid.replace("PAS-", ""), 10) > 8));
+    const curatedP = shuffle(allPassages.filter(([pid]) => pid.startsWith("ITP-") || parseInt(pid.replace("PAS-", ""), 10) <= 8));
+    const otherP = shuffle(allPassages.filter(([pid]) => !pid.startsWith("ITP-") && parseInt(pid.replace("PAS-", ""), 10) > 8));
     const chosenRead = [];
     for (const [, g] of [...curatedP, ...otherP]) {
       if (chosenRead.length >= readCount) break;
@@ -3107,6 +3107,37 @@
         durationSeconds: 5 * 60,
       });
     });
+
+    const itpReadBtn = document.getElementById("startItpReadingBtn");
+    if (itpReadBtn) {
+      itpReadBtn.addEventListener("click", () => {
+        const qs = BANK.reading.filter((q) => q.itpAuthentic);
+        startSession({
+          title: "📖 Reading ITP Authentic Drill (50 Soal • 55 Menit)",
+          mode: "ITP Reading Drill",
+          questions: qs,
+          feedbackMode: "end",
+          durationSeconds: 55 * 60,
+        });
+      });
+    }
+
+    const itpStructBtn = document.getElementById("startItpStructureBtn");
+    if (itpStructBtn) {
+      itpStructBtn.addEventListener("click", () => {
+        const qs = [
+          ...BANK.structure.filter((q) => q.itpAuthentic),
+          ...BANK.written.filter((q) => q.itpAuthentic),
+        ];
+        startSession({
+          title: "✍️ Structure & WE ITP Authentic Drill (40 Soal • 25 Menit)",
+          mode: "ITP Section 2 Drill",
+          questions: qs,
+          feedbackMode: "end",
+          durationSeconds: 25 * 60,
+        });
+      });
+    }
 
     // Dashboard Goal & Exam Countdown Controls
     document.getElementById("goalScoreSelect").addEventListener("change", (e) => {

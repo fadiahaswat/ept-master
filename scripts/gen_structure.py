@@ -46,7 +46,7 @@ def generate_structure_questions(rng: random.Random):
         ("The rapid expansion", "of urban transit networks", "has reduced", "have reduced", "reducing", "were reducing"),
         ("The primary objective", "of these bilateral negotiations", "is", "are", "were", "being"),
         ("A growing body", "of clinical research studies", "suggests", "suggest", "suggesting", "have suggested"),
-        ("Neither the ambassador", "nor her senior advisors", "was informed", "were informed", "informing", "to inform"),
+        ("Neither the senior advisors", "nor the ambassador", "was informed", "were informed", "informing", "to inform"),
         ("The total number", "of renewable energy installations", "has doubled", "have doubled", "doubling", "were doubling"),
         ("One of the oldest manuscripts", "in the national archives", "remains", "remain", "remaining", "have remained"),
         ("The economic impact", "of prolonged droughts on harvests", "threatens", "threaten", "threatening", "are threatening"),
